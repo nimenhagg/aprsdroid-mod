@@ -3,7 +3,6 @@ package org.aprsdroid.app
 import org.aprsdroid.app.service.ServiceEventBus
 
 import android.annotation.SuppressLint
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -136,25 +135,17 @@ class MessageActivity : StationHelper() {
         )
     }
 
-    private fun sendMessage(msg: String) {
+    internal fun sendMessage(msg: String) {
         val target = targetcall ?: return
         if (msg.isEmpty()) return
         Log.d(TAG, "sending $msg")
 
-        val cv = ContentValues().apply {
-            put(StorageDatabase.Companion.Message.TS, System.currentTimeMillis())
-            put(StorageDatabase.Companion.Message.RETRYCNT, 0)
-            put(StorageDatabase.Companion.Message.CALL, target)
-            put(StorageDatabase.Companion.Message.MSGID, storage.createMsgId(target))
-            put(StorageDatabase.Companion.Message.TYPE, StorageDatabase.Companion.Message.TYPE_OUT_NEW)
-            put(StorageDatabase.Companion.Message.TEXT, msg)
-        }
         lifecycleScope.launch(Dispatchers.IO) {
-            storage.addMessage(cv)
+            storage.enqueueMessage(target, msg)
+            // Once persisted, wake the outbox before a lifecycle cancellation can skip the main-thread hop.
+            sendMessageBroadcast(target, msg)
             ServiceEventBus.invalidateConversation(target)
             withContext(Dispatchers.Main) {
-                sendMessageBroadcast(target, msg)
-
                 if (!AprsService.running) {
                     Toast.makeText(this@MessageActivity, R.string.msg_stored_offline, Toast.LENGTH_SHORT).show()
                 }

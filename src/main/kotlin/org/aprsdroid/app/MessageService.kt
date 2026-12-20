@@ -8,10 +8,11 @@ import android.util.Log
 import net.ab0oo.aprs.parser.APRSPacket
 import net.ab0oo.aprs.parser.MessagePacket
 import java.util.Locale
-import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
+import org.aprsdroid.app.StorageDatabase.Companion.Message
 import org.aprsdroid.app.service.AprsMessageEvent
+import org.aprsdroid.app.service.SendDisposition
 import org.aprsdroid.app.service.ServiceEventBus
 
 internal enum class PendingMessageAction {
@@ -29,10 +30,7 @@ internal fun pendingMessageAction(retryCount: Int, maxRetries: Int, delayMillis:
 
 class MessageService(val s: AprsService) {
 
-    private val ioExecutor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "aprs-msg-io").apply { isDaemon = true }
-    }
-
+    private var scanQueued = false
     @Volatile
     private var stopped = false
     private val retryLock = Any()
@@ -42,7 +40,8 @@ class MessageService(val s: AprsService) {
         const val TAG = "APRSdroid.MsgService"
         const val NUM_OF_RETRIES = 7
 
-        fun calculateRetryDelayMs(retrycnt: Int): Long = 30000L * (1 shl max(min(retrycnt - 1, 6), 0))
+        fun calculateRetryDelayMs(retrycnt: Int): Long =
+            if (retrycnt == 0) 0L else 30000L * (1 shl max(min(retrycnt - 1, 6), 0))
     }
 
     val pendingSender = Runnable { sendPendingMessages() }
@@ -78,9 +77,9 @@ class MessageService(val s: AprsService) {
         if (AprsPacket.sameMessageCallsign(msg.targetCallsign, callssid)) {
             if (msg.isAck || msg.isRej) {
                 val newType = if (msg.isAck) {
-                    StorageDatabase.Companion.Message.TYPE_OUT_ACKED
+                    Message.TYPE_OUT_ACKED
                 } else {
-                    StorageDatabase.Companion.Message.TYPE_OUT_REJECTED
+                    Message.TYPE_OUT_REJECTED
                 }
                 s.db.updateMessageAcked(ap.sourceCall, msg.messageNumber, newType)
                 ServiceEventBus.postMessageEvent(
@@ -98,7 +97,7 @@ class MessageService(val s: AprsService) {
                         s.db.updateMessageAcked(
                             ap.sourceCall,
                             replyAck,
-                            StorageDatabase.Companion.Message.TYPE_OUT_ACKED,
+                            Message.TYPE_OUT_ACKED,
                         )
                         ServiceEventBus.postMessageEvent(
                             AprsMessageEvent(
@@ -144,49 +143,78 @@ class MessageService(val s: AprsService) {
     fun stop() = synchronized(retryLock) {
         stopped = true
         s.handler.removeCallbacks(pendingSender)
-        ioExecutor.shutdown()
     }
 
     fun sendPendingMessages(): Unit = synchronized(retryLock) {
         if (stopped) return@synchronized
         s.handler.removeCallbacks(pendingSender)
-        ioExecutor.execute(::scanPendingMessages)
+        if (scanQueued) return@synchronized
+        scanQueued = true
+        s.packetSendCoordinator.execute {
+            synchronized(retryLock) { scanQueued = false }
+            try {
+                scanPendingMessages()
+            } catch (e: Exception) {
+                if (!stopped) {
+                    Log.e(TAG, "Outbox scan failed", e)
+                    scheduleNextSend(calculateRetryDelayMs(1))
+                }
+            }
+        }
     }
 
     private fun scanPendingMessages() {
         if (stopped) return
         var nextRun = Long.MAX_VALUE
+        // A link-up event wakes the queue. During PTT/cooldown try again shortly, not at the ACK timeout.
+        var blocked = AprsService.link_error != 0
 
         s.db.getPendingMessages(NUM_OF_RETRIES).use { c ->
             while (!stopped && c.moveToNext()) {
                 val id = c.getLong(0)
-                val ts = c.getLong(StorageDatabase.Companion.Message.COLUMN_TS)
-                val retrycnt = c.getInt(StorageDatabase.Companion.Message.COLUMN_RETRYCNT)
-                val call = c.getString(StorageDatabase.Companion.Message.COLUMN_CALL)
-                val msgid = c.getString(StorageDatabase.Companion.Message.COLUMN_MSGID)
-                val text = c.getString(StorageDatabase.Companion.Message.COLUMN_TEXT)
-                val tSend = ts + getRetryDelayMS(retrycnt) - System.currentTimeMillis()
+                val ts = c.getLong(Message.COLUMN_TS)
+                val retrycnt = c.getInt(Message.COLUMN_RETRYCNT)
+                val call = c.getString(Message.COLUMN_CALL)
+                val tSend = if (retrycnt == 0) 0L else ts + getRetryDelayMS(retrycnt) - System.currentTimeMillis()
 
-                Log.d(TAG, String.format(Locale.US, "pending message: %d/%d (%ds) ->%s '%s'", retrycnt, NUM_OF_RETRIES, tSend / 1000, call, text))
-                when (pendingMessageAction(retrycnt, NUM_OF_RETRIES, tSend)) {
-                    PendingMessageAction.ABORT -> {
-                        s.db.updateMessageType(id, StorageDatabase.Companion.Message.TYPE_OUT_ABORTED)
+                fun update(values: ContentValues) {
+                    if (s.db.updatePendingMessage(id, ts, retrycnt, values) != 0) {
                         ServiceEventBus.invalidateConversation(call)
                     }
+                }
+
+                fun finish(type: Int) = update(ContentValues().apply { put(Message.TYPE, type) })
+
+                Log.d(TAG, "pending message $id: $retrycnt/$NUM_OF_RETRIES (${tSend / 1000}s)")
+                when (pendingMessageAction(retrycnt, NUM_OF_RETRIES, tSend)) {
+                    PendingMessageAction.ABORT -> finish(Message.TYPE_OUT_ABORTED)
                     PendingMessageAction.SEND -> {
-                        val wireMsgId = replyAckState.decorateOutgoing(call, msgid)
-                        val msg = s.newPacket(MessagePacket(call, text, wireMsgId))
-                        synchronized(retryLock) {
-                            if (stopped) return
-                            s.sendPacket(msg)
+                        if (blocked) continue
+                        val msg = try {
+                            val wireMsgId = replyAckState.decorateOutgoing(call, c.getString(Message.COLUMN_MSGID))
+                            s.newPacket(MessagePacket(call, c.getString(Message.COLUMN_TEXT), wireMsgId))
+                        } catch (e: RuntimeException) {
+                            Log.e(TAG, "Cannot build queued message $id", e)
+                            finish(Message.TYPE_OUT_FAILED)
+                            continue
                         }
-                        val cv = ContentValues().apply {
-                            put(StorageDatabase.Companion.Message.RETRYCNT, retrycnt + 1)
-                            put(StorageDatabase.Companion.Message.TS, System.currentTimeMillis())
+                        if (stopped) return
+                        when (s.sendQueuedMessage(msg)) {
+                            SendDisposition.ACCEPTED -> {
+                                update(ContentValues().apply {
+                                    put(Message.RETRYCNT, retrycnt + 1)
+                                    put(Message.TS, System.currentTimeMillis())
+                                })
+                                nextRun = min(nextRun, getRetryDelayMS(retrycnt + 1))
+                            }
+                            SendDisposition.BUSY -> {
+                                blocked = true
+                                nextRun = min(nextRun, 1_000L)
+                            }
+                            SendDisposition.OFFLINE -> blocked = true
+                            SendDisposition.UNSUPPORTED_TEXT -> finish(Message.TYPE_OUT_UNSUPPORTED_TEXT)
+                            SendDisposition.FAILED -> finish(Message.TYPE_OUT_FAILED)
                         }
-                        s.db.updateMessage(id, cv)
-                        ServiceEventBus.invalidateConversation(call)
-                        nextRun = min(nextRun, getRetryDelayMS(retrycnt + 1))
                     }
                     PendingMessageAction.WAIT -> {
                         // Includes the final post-send timeout. Queue rescans must not

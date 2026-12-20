@@ -326,6 +326,12 @@ private fun MessageBubbleItem(
         StorageDatabase.Companion.Message.TYPE_OUT_REJECTED -> {
             stringResource(R.string.message_status_rejected) to MaterialTheme.colorScheme.error
         }
+        StorageDatabase.Companion.Message.TYPE_OUT_UNSUPPORTED_TEXT -> {
+            stringResource(R.string.message_status_unsupported_text) to MaterialTheme.colorScheme.error
+        }
+        StorageDatabase.Companion.Message.TYPE_OUT_FAILED -> {
+            stringResource(R.string.message_status_failed) to MaterialTheme.colorScheme.error
+        }
         StorageDatabase.Companion.Message.TYPE_OUT_ABORTED -> {
             stringResource(R.string.message_status_aborted) to MaterialTheme.colorScheme.error
         }

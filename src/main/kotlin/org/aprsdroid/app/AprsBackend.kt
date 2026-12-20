@@ -6,6 +6,7 @@ import android.os.Build
 import net.ab0oo.aprs.parser.APRSPacket
 import org.aprsdroid.app.backend.Ic705WifiBackend
 import org.aprsdroid.app.backend.UsbRadioBackend
+import org.aprsdroid.app.service.PacketSubmission
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -15,6 +16,8 @@ abstract class AprsBackend(@JvmField val prefs: PrefsWrapper) {
 
     abstract fun start(): Boolean
     abstract fun update(packet: APRSPacket): String
+    // Legacy backends report only a display string. Radios with flow control override this.
+    internal open fun submit(packet: APRSPacket): PacketSubmission = PacketSubmission(update(packet))
     abstract fun stop()
 
     companion object {

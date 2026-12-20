@@ -33,6 +33,8 @@ import org.aprsdroid.app.ic705.session.Ic705RxSessionCallbacks
 import org.aprsdroid.app.ic705.session.Ic705RxSessionConfig
 import org.aprsdroid.app.ic705.session.Ic705RxSessionEngine
 import org.aprsdroid.app.ic705.transport.Ic705DatagramSocketFactory
+import org.aprsdroid.app.service.PacketSubmission
+import org.aprsdroid.app.service.SendDisposition
 
 /** Minimal Android-facing surface the controller needs from [org.aprsdroid.app.AprsService]. */
 interface Ic705BackendService {
@@ -207,16 +209,18 @@ class Ic705WifiBackendController(
         return false
     }
 
-    fun update(packet: APRSPacket): String {
+    fun update(packet: APRSPacket): String = submit(packet).status
+
+    internal fun submit(packet: APRSPacket): PacketSubmission {
         AppLog.i("IC705", "tx_requested")
         if (stopped.get()) {
             AppLog.w("IC705", "tx_rejected", mapOf("reason" to "controller_stopped"))
-            return service.getString(R.string.ic705_backend_not_connected)
+            return PacketSubmission(service.getString(R.string.ic705_backend_not_connected), SendDisposition.OFFLINE)
         }
         val activeSession = synchronized(lock) { session }
         if (activeSession == null) {
             AppLog.w("IC705", "tx_rejected", mapOf("reason" to "session_null"))
-            return service.getString(R.string.ic705_backend_not_connected)
+            return PacketSubmission(service.getString(R.string.ic705_backend_not_connected), SendDisposition.OFFLINE)
         }
         if (activeSession.state.phase != Ic705RxSessionEngine.Phase.RECEIVING) {
             AppLog.w(
@@ -224,27 +228,27 @@ class Ic705WifiBackendController(
                 "tx_rejected",
                 mapOf("reason" to "wrong_phase", "phase" to activeSession.state.phase),
             )
-            return service.getString(R.string.ic705_backend_not_connected)
+            return PacketSubmission(service.getString(R.string.ic705_backend_not_connected), SendDisposition.OFFLINE)
         }
         if (activeSession.isTransmitting) {
             AppLog.w("IC705", "tx_rejected", mapOf("reason" to "already_transmitting"))
-            return service.getString(R.string.ic705_backend_tx_busy)
+            return PacketSubmission(service.getString(R.string.ic705_backend_tx_busy), SendDisposition.BUSY)
         }
         val ok = try {
             activeSession.transmit(packet)
         } catch (error: Ax25PayloadEncodingException) {
             AppLog.w("IC705", "tx_rejected", mapOf("reason" to "rf_text_encoding"))
-            return service.getString(R.string.ic705_backend_tx_text_unsupported)
+            return PacketSubmission(service.getString(R.string.ic705_backend_tx_text_unsupported), SendDisposition.UNSUPPORTED_TEXT)
         } catch (error: Ax25CallsignException) {
             AppLog.w("IC705", "tx_rejected", mapOf("reason" to "callsign_length"))
-            return service.getString(R.string.e_toolong_callsign)
+            return PacketSubmission(service.getString(R.string.e_toolong_callsign), SendDisposition.FAILED)
         }
         AppLog.i("IC705", "tx_submit_result", mapOf("accepted" to ok))
         Ic705DiagnosticState.set("ptt_asserted_possible", activeSession.isTransmitting)
         return if (ok) {
-            service.getString(R.string.ic705_backend_tx_ok)
+            PacketSubmission(service.getString(R.string.ic705_backend_tx_ok), SendDisposition.ACCEPTED)
         } else {
-            service.getString(R.string.ic705_backend_tx_busy)
+            PacketSubmission(service.getString(R.string.ic705_backend_tx_busy), SendDisposition.BUSY)
         }
     }
 

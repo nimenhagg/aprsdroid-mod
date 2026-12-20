@@ -34,6 +34,7 @@ import org.aprsdroid.app.service.BackendLifecycleCoordinator
 import org.aprsdroid.app.service.ImmediateLocationCoordinator
 import org.aprsdroid.app.service.PacketPersistenceCoordinator
 import org.aprsdroid.app.service.PacketSendCoordinator
+import org.aprsdroid.app.service.SendDisposition
 import org.aprsdroid.app.service.ServiceEventBus
 import org.aprsdroid.app.service.ServicePostCoordinator
 import org.aprsdroid.app.service.ServiceRuntimeState
@@ -180,9 +181,9 @@ class AprsService : Service() {
         )
     }
 
-    private val packetSendCoordinator: PacketSendCoordinator by lazy {
+    internal val packetSendCoordinator: PacketSendCoordinator by lazy {
         PacketSendCoordinator(
-            updateBackend = { packet -> backendCoordinator.update(packet) },
+            updateBackend = { packet -> backendCoordinator.submit(packet) },
             onTxPost = { status, packetText ->
                 addPost(StorageDatabase.Companion.Post.TYPE_TX, status, packetText)
             },
@@ -358,12 +359,12 @@ class AprsService : Service() {
     }
 
     override fun onDestroy() {
+        msgService.stop()
         serviceRuntimeState.markStopped()
         if (backendCoordinator.stop()) {
             showToast(getString(R.string.service_stop))
             sendBroadcast(privateIntent(this, SERVICE_STOPPED))
         }
-        msgService.stop()
         locSource.stop()
         try { unregisterReceiver(msgNotifier) } catch (_: Exception) {}
         ServiceNotifier.instance.stop(this)
@@ -454,6 +455,13 @@ class AprsService : Service() {
         enqueuePacket(packet, statusPostfix, LiveActivity.TRANSMITTING)
     }
 
+    /** Called from the serialized outbox scan, not the main thread. */
+    internal fun sendQueuedMessage(packet: APRSPacket): SendDisposition {
+        val result = packetSendCoordinator.sendNow(packet, queued = true)
+        if (result == SendDisposition.ACCEPTED) markTransientLiveStatus(LiveActivity.TRANSMITTING, 2_500L)
+        return result
+    }
+
     fun postLocation(location: Location) {
         var symbol = serviceSettings.symbol("")
         if (symbol.length != 2) {
@@ -519,7 +527,10 @@ class AprsService : Service() {
     }
 
     fun postLinkOn(link: Int) {
+        val reconnecting = serviceRuntimeState.linkError != 0
         serviceRuntimeState.markLinkOn()
+        // The initial connection calls onPosterStarted; a reconnect does not.
+        if (reconnecting) msgService.sendPendingMessages()
 
         val message = getString(R.string.status_linkon, getString(link))
         startNotifier(message, LiveActivity.READY)

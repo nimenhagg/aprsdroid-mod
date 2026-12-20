@@ -30,6 +30,8 @@ class Ic705WifiBackend(
 
     override fun update(packet: APRSPacket): String = controller.update(packet)
 
+    internal override fun submit(packet: APRSPacket) = controller.submit(packet)
+
     override fun stop() {
         controller.stop()
     }

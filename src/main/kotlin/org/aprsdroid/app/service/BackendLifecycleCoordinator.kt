@@ -12,10 +12,10 @@ import org.aprsdroid.app.AprsBackend
 internal interface ServiceBackend {
     fun start(): Boolean
     fun stop()
-    fun update(packet: APRSPacket): String
+    fun submit(packet: APRSPacket): PacketSubmission
 }
 
-/** Adapts the existing legacy AprsBackend hierarchy without changing it. */
+/** Adapts the AprsBackend hierarchy to the service-facing contract. */
 internal class AprsBackendServiceAdapter(
     private val delegate: AprsBackend,
 ) : ServiceBackend {
@@ -23,7 +23,7 @@ internal class AprsBackendServiceAdapter(
 
     override fun stop() = delegate.stop()
 
-    override fun update(packet: APRSPacket): String = delegate.update(packet)
+    override fun submit(packet: APRSPacket): PacketSubmission = delegate.submit(packet)
 }
 
 /**
@@ -35,6 +35,7 @@ internal class AprsBackendServiceAdapter(
 internal class BackendLifecycleCoordinator(
     private val backendFactory: () -> ServiceBackend,
 ) {
+    @Volatile
     private var backend: ServiceBackend? = null
 
     /**
@@ -59,5 +60,5 @@ internal class BackendLifecycleCoordinator(
         return true
     }
 
-    fun update(packet: APRSPacket): String? = backend?.update(packet)
+    fun submit(packet: APRSPacket): PacketSubmission? = backend?.submit(packet)
 }

@@ -486,10 +486,12 @@
     <string name="confirm_clear_stations_and_logs">确定清空所有本地保存的台站和日志记录吗？</string>
     <string name="message_status_from">📥 来自 %1$s</string>
     <string name="message_status_queued">⏳ 排队待发 (%1$d/%2$d)</string>
-    <string name="message_status_waiting_ack">📡 已发射，等待对方应答 (%1$d/%2$d)</string>
+    <string name="message_status_waiting_ack">📡 等待对方应答 (%1$d/%2$d)</string>
     <string name="message_status_retrying">🔄 正在重传 (%1$d/%2$d)</string>
     <string name="message_status_acked">✓✓ 对方已确认 (ACK)</string>
     <string name="message_status_rejected">✕ 对方拒收 (REJ)</string>
+    <string name="message_status_unsupported_text">未发出：射频不支持这些字符</string>
+    <string name="message_status_failed">未发出：请查看日志</string>
     <string name="message_status_aborted">⊘ 对方无应答 (已中止)</string>
     <string name="ic705_rx_invalid_ipv4">无效的 IPv4 地址: %1$s</string>
     <string name="ic705_decoder_unavailable">无法加载 Graywolf 解码库。请安装包含本机架构解码库的 APK。</string>

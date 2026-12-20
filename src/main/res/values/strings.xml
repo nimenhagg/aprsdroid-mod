@@ -494,10 +494,12 @@
     <string name="confirm_clear_stations_and_logs">Clear all locally saved stations and logs?</string>
     <string name="message_status_from">📥 From %1$s</string>
     <string name="message_status_queued">⏳ Queued (%1$d/%2$d)</string>
-    <string name="message_status_waiting_ack">📡 Sent; waiting for acknowledgement (%1$d/%2$d)</string>
+    <string name="message_status_waiting_ack">📡 Waiting for acknowledgement (%1$d/%2$d)</string>
     <string name="message_status_retrying">🔄 Retrying (%1$d/%2$d)</string>
     <string name="message_status_acked">✓✓ Recipient acknowledged (ACK)</string>
     <string name="message_status_rejected">✕ Recipient rejected (REJ)</string>
+    <string name="message_status_unsupported_text">Not sent: unsupported RF text</string>
+    <string name="message_status_failed">Not sent: check the log</string>
     <string name="message_status_aborted">⊘ No response (aborted)</string>
     <string name="ic705_rx_invalid_ipv4">Invalid IPv4 address: %1$s</string>
     <string name="ic705_decoder_unavailable">The Graywolf decoder could not load. Install an APK with the native decoder for this device.</string>

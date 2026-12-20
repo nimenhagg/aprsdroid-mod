@@ -174,6 +174,8 @@ class StorageDatabase internal constructor(context: Context, name: String) :
             const val TYPE_OUT_ACKED = 3
             const val TYPE_OUT_REJECTED = 4
             const val TYPE_OUT_ABORTED = 5
+            const val TYPE_OUT_UNSUPPORTED_TEXT = 6
+            const val TYPE_OUT_FAILED = 7
         }
 
         @Volatile
@@ -415,8 +417,30 @@ class StorageDatabase internal constructor(context: Context, name: String) :
     }
 
     fun getPendingMessages(retries: Int): Cursor {
-        return readableDatabase.query(Message.TABLE, Message.COLUMNS, "type = 2 and retrycnt <= ?", arrayOf(retries.toString()), null, null, null, null)
+        return readableDatabase.query(
+            Message.TABLE, Message.COLUMNS, "type = ? AND retrycnt <= ?",
+            arrayOf(Message.TYPE_OUT_NEW.toString(), retries.toString()), null, null, "${Message._ID} ASC",
+        )
     }
+
+    // Reserve the Reply-ACK number and insert atomically, even for concurrent chat sends.
+    fun enqueueMessage(call: String, text: String): Long = writableDatabase.transaction {
+        addMessage(ContentValues().apply {
+            put(Message.TS, System.currentTimeMillis())
+            put(Message.RETRYCNT, 0)
+            put(Message.CALL, call)
+            put(Message.MSGID, createMsgId(call))
+            put(Message.TYPE, Message.TYPE_OUT_NEW)
+            put(Message.TEXT, text)
+        })
+    }
+
+    /** Do not overwrite a concurrent ACK, cancellation or manual restart of a scanned row. */
+    fun updatePendingMessage(id: Long, ts: Long, retries: Int, values: ContentValues): Int =
+        writableDatabase.update(
+            Message.TABLE, values, "_id = ? AND type = ? AND ts = ? AND retrycnt = ?",
+            arrayOf(id.toString(), Message.TYPE_OUT_NEW.toString(), ts.toString(), retries.toString()),
+        )
 
     fun addMessage(cv: ContentValues): Long {
         return writableDatabase.insertOrThrow(Message.TABLE, "_id", cv)
@@ -442,7 +466,7 @@ class StorageDatabase internal constructor(context: Context, name: String) :
         )
     }
 
-    fun createMsgId(call: String): Int {
+    private fun createMsgId(call: String): Int {
         val (callSelection, callArgs) = messageCallSelection(call)
         val cursor = readableDatabase.query(
             Message.TABLE,

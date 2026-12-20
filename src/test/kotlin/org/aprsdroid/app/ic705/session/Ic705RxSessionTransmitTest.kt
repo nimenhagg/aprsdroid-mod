@@ -64,7 +64,15 @@ class Ic705RxSessionTransmitTest {
 
     @Test
     fun aprsAdapterAndCompatibilityEntrySendSameAudioAsDirectPcm() {
-        val packet = testTxPacket()
+        assertTransmittedAudio(testTxPacket())
+    }
+
+    @Test
+    fun numberedPrivateMessageStreamsExpectedAudioThroughSimulatedRadio() {
+        assertTransmittedAudio(APRSPacket("N0CALL-10", "APRS", arrayListOf(), MessagePacket("N0TEST", "queue probe", "12")))
+    }
+
+    private fun assertTransmittedAudio(packet: APRSPacket) {
         val directSamples = Afsk1200PcmGenerator(Ic705AudioPacketCodec.SAMPLE_RATE_HZ)
             .generateSamples(Ax25PacketEncoder.encode(packet))
 

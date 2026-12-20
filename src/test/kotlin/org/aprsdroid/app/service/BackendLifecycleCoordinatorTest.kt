@@ -66,6 +66,6 @@ class BackendLifecycleCoordinatorTest {
             events += "$name:stop"
         }
 
-        override fun update(packet: APRSPacket): String = name
+        override fun submit(packet: APRSPacket) = PacketSubmission(name)
     }
 }

@@ -20,6 +20,7 @@ import org.aprsdroid.app.ic705.session.Ic705RxSessionCallbacks
 import org.aprsdroid.app.ic705.session.Ic705RxSessionConfig
 import org.aprsdroid.app.ic705.session.Ic705RxSessionEngine
 import org.aprsdroid.app.ic705.transport.Ic705DatagramSocketFactory
+import org.aprsdroid.app.service.SendDisposition
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -337,9 +338,10 @@ class Ic705WifiBackendControllerTest {
         session.emitState(Ic705RxSessionEngine.Phase.RECEIVING)
 
         val packet = Parser.parseAX25(testPacket().bytesWithoutCRC())
-        val result = ctl.update(packet)
+        val result = ctl.submit(packet)
 
-        assertEquals(service.getString(R.string.ic705_backend_tx_ok), result)
+        assertEquals(service.getString(R.string.ic705_backend_tx_ok), result.status)
+        assertEquals(SendDisposition.ACCEPTED, result.disposition)
         assertEquals(listOf(packet), session.transmittedPackets)
     }
 
@@ -354,9 +356,10 @@ class Ic705WifiBackendControllerTest {
         session.emitState(Ic705RxSessionEngine.Phase.AUTHENTICATING)
 
         val packet = Parser.parseAX25(testPacket().bytesWithoutCRC())
-        val result = ctl.update(packet)
+        val result = ctl.submit(packet)
 
-        assertEquals(service.getString(R.string.ic705_backend_not_connected), result)
+        assertEquals(service.getString(R.string.ic705_backend_not_connected), result.status)
+        assertEquals(SendDisposition.OFFLINE, result.disposition)
         assertEquals(0, session.transmittedPackets.size)
     }
 
@@ -372,10 +375,25 @@ class Ic705WifiBackendControllerTest {
         session.isTransmitting = true
 
         val packet = Parser.parseAX25(testPacket().bytesWithoutCRC())
-        val result = ctl.update(packet)
+        val result = ctl.submit(packet)
 
-        assertEquals(service.getString(R.string.ic705_backend_tx_busy), result)
+        assertEquals(service.getString(R.string.ic705_backend_tx_busy), result.status)
+        assertEquals(SendDisposition.BUSY, result.disposition)
         assertEquals(0, session.transmittedPackets.size)
+    }
+
+    @Test
+    fun sessionCooldownDefersSubmissionEvenAfterPttIsReleased() {
+        val factory = FakeSessionFactory()
+        val ctl = controller(service = FakeService(), sessionFactory = factory)
+        ctl.start()
+        val session = factory.sessions.single()
+        session.emitState(Ic705RxSessionEngine.Phase.RECEIVING)
+        session.transmitResult = false
+        val packet = Parser.parseAX25(testPacket().bytesWithoutCRC())
+        assertEquals(SendDisposition.BUSY, ctl.submit(packet).disposition)
+        session.transmitResult = true
+        assertEquals(SendDisposition.ACCEPTED, ctl.submit(packet).disposition)
     }
 
     @Test
