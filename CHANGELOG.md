@@ -20,7 +20,7 @@
 - 重写 README 和构建指南，校对发布资产、更新检查、离线地图与电台兼容性说明。
 - Android `versionCode` 为 `2026120501`。
 
-[与 Mod-v2.8.0 的完整比较](https://github.com/nimenhagg/aprsdroid-ic705/compare/Mod-v2.8.0...Mod-v2.8.1)
+[与 Mod-v2.8.0 的完整比较](https://github.com/nimenhagg/aprsdroid-mod/compare/Mod-v2.8.0...Mod-v2.8.1)
 
 ## [Mod-v2.8.0] - 2026-11-01
 
@@ -863,7 +863,7 @@
 
 # 更新日志 (Changelog)
 
-所有针对 APRSdroid IC-705 (Wi-Fi Mod) 的重要更新和版本迭代记录均归档于此。
+所有针对 APRSdroid Mod 的重要更新和版本迭代记录均归档于此。
 
 ---
 

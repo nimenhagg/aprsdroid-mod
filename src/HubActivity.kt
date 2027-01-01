@@ -289,7 +289,7 @@ class HubActivity : ComposeHostActivity() {
                                     },
                                     onRequestCurrentLocation = { requestMapCurrentLocation() },
                                     onOpenGithub = {
-                                        startActivity(Intent(Intent.ACTION_VIEW, "https://github.com/nimenhagg/aprsdroid-ic705".toUri()))
+                                        startActivity(Intent(Intent.ACTION_VIEW, "https://github.com/nimenhagg/aprsdroid-mod".toUri()))
                                     },
                                     onOpenOsmAttribution = {
                                         UrlOpener.open(this@HubActivity, getString(R.string.map_osm_copyright_url))

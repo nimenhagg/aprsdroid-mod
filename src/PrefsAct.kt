@@ -204,7 +204,7 @@ class PrefsAct : ComponentActivity() {
                             onOpenGithub = {
                                 UrlOpener.open(
                                     this@PrefsAct,
-                                    "https://github.com/nimenhagg/aprsdroid-ic705",
+                                    "https://github.com/nimenhagg/aprsdroid-mod",
                                 )
                             },
                         )

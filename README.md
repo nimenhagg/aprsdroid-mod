@@ -6,7 +6,7 @@
 
 基于 APRSdroid 的社区客户端，支持 Icom IC-705 WLAN 直连和 Hamlib USB 电台。
 
-[下载 APK](https://github.com/nimenhagg/aprsdroid-ic705/releases/latest) · [项目网站](https://nimenhagg.github.io/aprsdroid-ic705/) · [更新日志](CHANGELOG.md) · [English](#english)
+[下载 APK](https://github.com/nimenhagg/aprsdroid-mod/releases/latest) · [项目网站](https://nimenhagg.github.io/aprsdroid-mod/) · [更新日志](CHANGELOG.md) · [English](#english)
 
 **最新稳定版 / Latest release: `Mod-v2.8.1`**
 
@@ -14,7 +14,7 @@
 
 ## 下载与安装
 
-需要 Android 9 或更新版本（API 28+）。在 Release 页面找到 **Assets**，按设备的 Android ABI 选包。[GitHub Releases](https://github.com/nimenhagg/aprsdroid-ic705/releases/latest)
+需要 Android 9 或更新版本（API 28+）。在 Release 页面找到 **Assets**，按设备的 Android ABI 选包。[GitHub Releases](https://github.com/nimenhagg/aprsdroid-mod/releases/latest)
 
 | APK 文件后缀 | 适用设备 |
 | --- | --- |
@@ -51,7 +51,7 @@
 - **台站和报文**支持呼号搜索、消息、报文监视，以及 DAO 位置、PHG/RNG、气象、遥测和第三方封装显示。对常见中文编码和部分 Latin-1 误解码提供兼容处理。
 - **地图**支持高德、OpenStreetMap、自定义栅格和 Google 普通或卫星底图。离线区域下载仅用于允许该用法的自定义瓦片源，标准 OpenStreetMap 瓦片只走交互缓存。
 - **连接失败或漏收时**，先检查网络、端口、凭据和 RX 音频。连接电台热点后若公网访问中断，检查蜂窝数据和 Android 的网络选择。若电台仍在发射，先从电台端解除 PTT，再停止应用服务。
-- **分享诊断日志**可导出 ZIP，包含诊断报告和持久事件。提交问题时请附 APK 版本、设备及电台型号、连接方式和故障时间，并检查附件是否含私密信息。[问题反馈](https://github.com/nimenhagg/aprsdroid-ic705/issues)
+- **分享诊断日志**可导出 ZIP，包含诊断报告和持久事件。提交问题时请附 APK 版本、设备及电台型号、连接方式和故障时间，并检查附件是否含私密信息。[问题反馈](https://github.com/nimenhagg/aprsdroid-mod/issues)
 
 应用默认在启动时检查更新一次，可在 **设置 → 支持与关于**关闭自动检查或手动检查。更新提示会引导到 GitHub Release 页面。
 
@@ -67,7 +67,7 @@
 
 ## English
 
-APRSdroid Mod is a community fork of APRSdroid for Android 9 and newer. It adds direct Icom WLAN APRS, USB radio control through Hamlib, a Compose interface, and exportable diagnostics. ARM64 is the usual choice for phones. ARMv7 requires 32-bit ARM app support. The release also provides x86 and x86_64 APKs for matching devices and emulators. [Download the stable release](https://github.com/nimenhagg/aprsdroid-ic705/releases/latest)
+APRSdroid Mod is a community fork of APRSdroid for Android 9 and newer. It adds direct Icom WLAN APRS, USB radio control through Hamlib, a Compose interface, and exportable diagnostics. ARM64 is the usual choice for phones. ARMv7 requires 32-bit ARM app support. The release also provides x86 and x86_64 APKs for matching devices and emulators. [Download the stable release](https://github.com/nimenhagg/aprsdroid-mod/releases/latest)
 
 **Icom WLAN.** Put the phone and radio on the same LAN or use the radio's access point. In the app, select **IC-705 Wi-Fi** and enter the radio's IP, UDP control port (default `50001`), and network credentials. Select the model and confirm the CI-V address (default `A4` for the IC-705). Check the connection and RX audio in **IC-705 diagnostics**.
 

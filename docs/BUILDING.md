@@ -55,6 +55,6 @@ bash .github/scripts/test_graywolf_loopback.sh
 
 发布流程从同版本 MapLibre 源码构建 OpenGL `MinSizeRel` 库，并替换每个 Release APK 对应 ABI 的 AAR 原生库。流程执行 16 KiB ZIP 对齐、签名、单 ABI 检查及内嵌原生库 SHA-256 校验。x86 和 x86_64 的正式发布资产沿用 `-opengl.apk` 后缀。[Release workflow](../.github/workflows/release.yml)
 
-正式 Release 使用 `Mod-v<major.minor.patch>` 标签。更新版本时同步 `build.gradle`、`CHANGELOG.md`、`README.md`、`AGENT.md` 和项目网站中引用的版本及下载资产。发布资产以实际发布页为准。[GitHub Releases](https://github.com/nimenhagg/aprsdroid-ic705/releases)
+正式 Release 使用 `Mod-v<major.minor.patch>` 标签。更新版本时同步 `build.gradle`、`CHANGELOG.md`、`README.md`、`AGENT.md` 和项目网站中引用的版本及下载资产。发布资产以实际发布页为准。[GitHub Releases](https://github.com/nimenhagg/aprsdroid-mod/releases)
 
 对应原生依赖源码归档由 Graywolf 和 Hamlib 专项 CI 生成。[Graywolf 源码打包](../.github/scripts/package_graywolf_source.sh) · [Hamlib 源码打包](../.github/scripts/package_hamlib_source.sh)
