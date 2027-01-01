@@ -327,7 +327,7 @@ fun HubStationScreen(
             onOpenGithub = {
                 val intent = android.content.Intent(
                     android.content.Intent.ACTION_VIEW,
-                    "https://github.com/nimenhagg/aprsdroid-ic705".toUri(),
+                    "https://github.com/nimenhagg/aprsdroid-mod".toUri(),
                 )
                 dialogContext.startActivity(intent)
             }

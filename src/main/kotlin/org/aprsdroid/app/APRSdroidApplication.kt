@@ -15,8 +15,8 @@ class APRSdroidApplication : Application() {
         NetworkEventLogger.start(this)
         MapLibre.getInstance(this)
         val releaseVersion = BuildConfig.VERSION_NAME.substringBefore(' ')
-        val mapUserAgent = "APRSdroid-IC705/$releaseVersion MapLibre/${BuildConfig.MAPLIBRE_VERSION} " +
-            "(+https://github.com/nimenhagg/aprsdroid-ic705)"
+        val mapUserAgent = "APRSdroid-Mod/$releaseVersion MapLibre/${BuildConfig.MAPLIBRE_VERSION} " +
+            "(+https://github.com/nimenhagg/aprsdroid-mod)"
         val mapHttpClient = OkHttpClient.Builder()
             .addNetworkInterceptor { chain ->
                 val request = chain.request().newBuilder()

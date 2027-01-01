@@ -136,7 +136,7 @@ class GoogleMapAct : MapLoaderBase(ServiceEventBus),
                             startActivity(
                                 Intent(
                                     Intent.ACTION_VIEW,
-                                    "https://github.com/nimenhagg/aprsdroid-ic705".toUri(),
+                                    "https://github.com/nimenhagg/aprsdroid-mod".toUri(),
                                 ),
                             )
                         },

@@ -110,9 +110,9 @@ internal fun findLatestCanaryRelease(releasesJson: String): JSONObject? {
  */
 object GitHubUpdateChecker {
     private const val LATEST_RELEASE_URL =
-        "https://api.github.com/repos/nimenhagg/aprsdroid-ic705/releases/latest"
+        "https://api.github.com/repos/nimenhagg/aprsdroid-mod/releases/latest"
     private const val ALL_RELEASES_URL =
-        "https://api.github.com/repos/nimenhagg/aprsdroid-ic705/releases"
+        "https://api.github.com/repos/nimenhagg/aprsdroid-mod/releases"
 
     private val client by lazy { OkHttpClient() }
     private val automaticCheckStarted = java.util.concurrent.atomic.AtomicBoolean(false)

@@ -62,17 +62,17 @@ class GitHubUpdateCheckerTest {
                 {
                     "tag_name": "Mod-v2.8.0",
                     "name": "Mod-v2.8.0 Stable",
-                    "html_url": "https://github.com/nimenhagg/aprsdroid-ic705/releases/tag/Mod-v2.8.0"
+                    "html_url": "https://github.com/nimenhagg/aprsdroid-mod/releases/tag/Mod-v2.8.0"
                 },
                 {
                     "tag_name": "Cancry-202611070005",
                     "name": "Cancry-202611070005",
-                    "html_url": "https://github.com/nimenhagg/aprsdroid-ic705/releases/tag/Cancry-202611070005"
+                    "html_url": "https://github.com/nimenhagg/aprsdroid-mod/releases/tag/Cancry-202611070005"
                 },
                 {
                     "tag_name": "Cancry-202611062300",
                     "name": "Cancry-202611062300",
-                    "html_url": "https://github.com/nimenhagg/aprsdroid-ic705/releases/tag/Cancry-202611062300"
+                    "html_url": "https://github.com/nimenhagg/aprsdroid-mod/releases/tag/Cancry-202611062300"
                 }
             ]
         """.trimIndent()
