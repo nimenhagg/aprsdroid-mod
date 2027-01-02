@@ -194,9 +194,13 @@ jobs:
         run: |
           set -euo pipefail
           sudo chmod 666 /dev/kvm
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          sdk_tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
           image="system-images;android-$API;google_apis;x86_64"
-          sdkmanager "emulator" "$image"
-          echo no | avdmanager create avd -n room -k "$image" --force
+          "$sdk_tools/sdkmanager" "emulator" "$image" 2>&1 | tee sdk-install.log
+          "$sdk_tools/avdmanager" create avd -n room -k "$image" --force <<< no
           "$ANDROID_HOME/emulator/emulator" -avd room -no-window -no-audio -no-boot-anim \
             -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
           timeout 360 bash -c 'until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 2; done'
@@ -217,6 +221,7 @@ jobs:
         with:
           name: room-api-${{ matrix.api }}-${{ github.sha }}
           path: |
+            sdk-install.log
             emulator.log
             connected.log
             recovery.log
