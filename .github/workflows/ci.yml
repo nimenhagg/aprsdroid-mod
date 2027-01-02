@@ -201,9 +201,20 @@ jobs:
           image="system-images;android-$API;google_apis;x86_64"
           "$sdk_tools/sdkmanager" "emulator" "$image" 2>&1 | tee sdk-install.log
           "$sdk_tools/avdmanager" create avd -n room -k "$image" --force <<< no
+          adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd room -no-window -no-audio -no-boot-anim \
-            -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
-          timeout 360 bash -c 'until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 2; done'
+            -no-snapshot -gpu software -cores 2 -memory 2048 -partition-size 4096 > emulator.log 2>&1 &
+          emulator_pid=$!
+          deadline=$((SECONDS + 360))
+          until [[ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null || (( SECONDS >= deadline )); then
+              tail -n 80 emulator.log
+              adb devices -l
+              exit 1
+            fi
+            sleep 2
+          done
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "$API"
           adb shell input keyevent 82
       - name: Run Room migration, repository and crash recovery tests
         run: |
@@ -215,6 +226,25 @@ jobs:
           python3 .github/scripts/test_room_recovery.py | tee recovery.log
           git diff --exit-code HEAD -- schemas/
           test -z "$(git status --porcelain --untracked-files=all -- schemas/)"
+      - name: Compare v7 and v8 on the same large debug fixture
+        run: |
+          set -euo pipefail
+          adb logcat -v brief RoomScale:I '*:S' > scale.log &
+          reader=$!
+          trap 'kill "$reader" 2>/dev/null || true' EXIT
+          timeout 900 adb shell am instrument -w -e roomScale true \
+            -e class org.aprsdroid.app.RoomScaleTest \
+            me.nimenhagg.aprsdroidic705mod.debug.test/androidx.test.runner.AndroidJUnitRunner \
+            | tee scale-test.log
+          grep -Fq 'OK (1 test)' scale-test.log
+          # A skipped opt-in test has no metrics. Timings vary with the runner.
+          for attempt in {1..10}; do
+            if grep -Fq 'v8 burst_per_s=' scale.log; then break; fi
+            sleep 1
+          done
+          cat scale.log
+          grep -Fq 'v7 inserts_per_s=' scale.log
+          grep -Fq 'v8 burst_per_s=' scale.log
       - name: Upload Android results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -225,6 +255,7 @@ jobs:
             emulator.log
             connected.log
             recovery.log
+            scale*.log
             build/outputs/androidTest-results/
             build/reports/androidTests/
           if-no-files-found: error
