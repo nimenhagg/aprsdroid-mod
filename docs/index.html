@@ -334,6 +334,63 @@
       color: var(--text-muted);
     }
 
+    /* Mixed screenshots */
+    .hero-phones,
+    .story-phones {
+      display: flex;
+      justify-content: center;
+      align-items: flex-end;
+      gap: 16px;
+    }
+    .hero-phones {
+      margin-top: 8px;
+    }
+    .hero-phones img,
+    .story-phones img,
+    .setup-shot img {
+      display: block;
+      width: 210px;
+      height: auto;
+      filter: drop-shadow(0 18px 30px rgba(0, 0, 0, 0.28));
+    }
+    .story {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 36px;
+      align-items: center;
+      margin: 0 0 56px;
+    }
+    .story.reverse {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+    .story.reverse .story-copy { order: 2; }
+    .story-copy h3 {
+      font-size: 1.45rem;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+    .story-copy p {
+      color: var(--text-muted);
+      font-size: 1.02rem;
+      line-height: 1.7;
+    }
+    .setup-split {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 210px;
+      gap: 28px;
+      align-items: start;
+    }
+    .setup-shot {
+      margin: 0;
+      text-align: center;
+    }
+    .setup-shot figcaption {
+      margin-top: 10px;
+      color: var(--text-muted);
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+
     /* Features Grid */
     .features-grid {
       display: grid;
@@ -583,6 +640,18 @@
       .hero h1 { font-size: 2.1rem; }
       .hero p.lead { font-size: 1.05rem; }
       .footer-grid { grid-template-columns: 1fr; }
+      .hero-phones img,
+      .story-phones img,
+      .setup-shot img { width: min(168px, 42vw); }
+      .story,
+      .story.reverse,
+      .setup-split {
+        grid-template-columns: 1fr;
+        gap: 22px;
+      }
+      .story.reverse .story-copy { order: 0; }
+      .story-phones,
+      .setup-shot { justify-self: center; }
     }
   </style>
 </head>
@@ -650,26 +719,9 @@
         </a>
       </div>
 
-      <!-- Real-time App Interface Mockup -->
-      <div class="preview-card-wrap">
-        <div class="station-mock">
-          <div class="station-header">
-            <div class="station-call">
-              <svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 010-5 2.5 2.5 0 010 5z"/></svg>
-              <span>BG0XYZ-9</span>
-            </div>
-            <span class="status-tag" data-i18n="stationStatus">● IC-705 直连 144.640 MHz</span>
-          </div>
-          <div class="station-tags">
-            <span class="badge-item" data-i18n="stationDao">🎯 精度: DAO 亚米级 (!w'v!)</span>
-            <span class="badge-item" data-i18n="stationPhg">📡 标签: PHG5130 (25W / 20ft / 3dB)</span>
-            <span class="badge-item" data-i18n="stationRange">🌐 覆盖: 约 32 km</span>
-            <span class="badge-item" data-i18n="stationWeather">🌤️ 天气: 22.5°C · 65% · 1013 hPa</span>
-          </div>
-          <div class="station-comment" data-i18n="stationComment">
-            "73 via IC-705 Wi-Fi！野外便携通联中，优先使用电台 GPS 高精度定位坐标。"
-          </div>
-        </div>
+      <div class="hero-phones">
+        <img src="assets/screenshots/stations.webp" width="720" height="1524" alt="APRSdroid Mod 台站列表" data-i18n-alt="shotStationsAlt">
+        <img src="assets/screenshots/messages.webp" width="720" height="1524" alt="APRSdroid Mod 消息" data-i18n-alt="shotMessagesAlt">
       </div>
     </div>
   </section>
@@ -679,19 +731,51 @@
     <div class="container">
       <div class="section-header">
         <h2 class="section-title" data-i18n="features">功能</h2>
+        <p class="section-desc" data-i18n="featuresText">台站、报文、消息和地图都在手机上查看。下面按实际界面说明这些功能。</p>
       </div>
 
-      <div class="features-grid">
-        <!-- Feature 1 -->
-        <div class="feature-card">
-          <div class="feature-icon">📻</div>
-          <h3 data-i18n="icom">Icom WLAN 直连与硬件联动</h3>
-          <p data-i18n="icomText">
-            提供 IC-705、IC-9700、IC-7610、IC-905 预置和自定义 CI-V 地址。通过 WLAN 收发 AFSK1200 音频，通过 CI-V 控制 PTT。IC-705 可同步工作频率，并可优先使用电台 GPS 发送位置。
-          </p>
+      <article class="story">
+        <div class="story-copy">
+          <h3 data-i18n="packets">台站数据与报文</h3>
+          <p data-i18n="storyPacketsText">点开一台电台，可以看到呼号、距离、频率、功率和天线信息，以及历史数据包和中继路径。报文页把发送和接收分开列出，带时间、路径和已解码字段，用来核对一次通联里实际发出和收到的内容。DAO 位置、PHG/RNG、气象、遥测和第三方封装报文都在这里查看。</p>
         </div>
+        <div class="story-phones">
+          <img src="assets/screenshots/station.webp" width="720" height="1524" alt="APRSdroid Mod 电台详情" data-i18n-alt="shotStationAlt" loading="lazy">
+          <img src="assets/screenshots/packets.webp" width="720" height="1524" alt="APRSdroid Mod 报文记录" data-i18n-alt="shotPacketsAlt" loading="lazy">
+        </div>
+      </article>
 
-        <!-- Feature 2 -->
+      <article class="story reverse">
+        <div class="story-copy">
+          <h3 data-i18n="messages">消息</h3>
+          <p data-i18n="storyMessagesText">消息页按对方呼号列出最近的通话，显示日期和最后一条内容。点进会话可以继续收发，右下角的按钮用来新开一条消息。</p>
+        </div>
+        <div class="story-phones">
+          <img src="assets/screenshots/messages.webp" width="720" height="1524" alt="APRSdroid Mod 消息" data-i18n-alt="shotMessagesAlt" loading="lazy">
+        </div>
+      </article>
+
+      <article class="story">
+        <div class="story-copy">
+          <h3 data-i18n="maps">双地图引擎与离线区域管理</h3>
+          <p data-i18n="storyMapsText">地图页可以切换底图，并缩放或定位到当前位置。支持高德、OpenStreetMap、自定义栅格，以及 Google 普通和卫星底图。离线区域下载仅用于允许此用法的自定义瓦片源，标准 OpenStreetMap 瓦片使用交互缓存。</p>
+        </div>
+        <div class="story-phones">
+          <img src="assets/screenshots/map.webp" width="720" height="1524" alt="APRSdroid Mod 地图" data-i18n-alt="shotMapAlt" loading="lazy">
+        </div>
+      </article>
+
+      <article class="story reverse">
+        <div class="story-copy">
+          <h3 data-i18n="icom">Icom WLAN 直连与硬件联动</h3>
+          <p data-i18n="storyIcomText">连接页选择 IC-705、IC-9700、IC-7610、IC-905 预置或自定义 CI-V 地址。通过 WLAN 收发 AFSK1200 音频，通过 CI-V 控制 PTT。IC-705 可同步工作频率，并可优先使用电台 GPS 发送位置。</p>
+        </div>
+        <div class="story-phones">
+          <img src="assets/screenshots/wlan.webp" width="720" height="1524" alt="APRSdroid Mod APRS 连接设置" data-i18n-alt="shotWlanAlt" loading="lazy">
+        </div>
+      </article>
+
+      <div class="features-grid">
         <div class="feature-card">
           <div class="feature-icon">🔌</div>
           <h3 data-i18n="usb">USB 电台与 Hamlib</h3>
@@ -699,17 +783,6 @@
             从 Hamlib 型号目录选择电台，通过 USB 串口控制 PTT，并分别选择 USB 音频输入和输出。实际兼容性取决于 CAT、PTT 和音频硬件。
           </p>
         </div>
-
-        <!-- Feature 3 -->
-        <div class="feature-card">
-          <div class="feature-icon">🛰️</div>
-          <h3 data-i18n="packets">台站数据与报文</h3>
-          <p data-i18n="packetsText">
-            查看 DAO 位置、PHG/RNG、气象、遥测和第三方封装报文。支持对部分 APRS 查询自动限流应答。
-          </p>
-        </div>
-
-        <!-- Feature 4 -->
         <div class="feature-card">
           <div class="feature-icon">🀄</div>
           <h3 data-i18n="decode">中文报文解码</h3>
@@ -717,17 +790,6 @@
             兼容 GB2312、GBK、GB18030 和 UTF-8，并尝试修复部分由 Latin-1 误解码的内容。
           </p>
         </div>
-
-        <!-- Feature 5 -->
-        <div class="feature-card">
-          <div class="feature-icon">🗺️</div>
-          <h3 data-i18n="maps">双地图引擎与离线区域管理</h3>
-          <p data-i18n="mapsText">
-            支持高德、OpenStreetMap、自定义栅格，以及 Google 普通和卫星底图。离线区域下载仅用于允许此用法的自定义瓦片源，标准 OpenStreetMap 瓦片使用交互缓存。
-          </p>
-        </div>
-
-        <!-- Feature 6 -->
         <div class="feature-card">
           <div class="feature-icon">⚡</div>
           <h3 data-i18n="receive">AFSK 接收与诊断</h3>
@@ -817,6 +879,7 @@
         <!-- Tab 1 -->
         <div class="tab-content active setup-steps">
           <h3 data-i18n="setupIcom">IC-705 / IC-9700 WLAN 直连说明</h3>
+          <div class="setup-split">
           <ol>
             <li data-i18n="icomWlan"><strong data-i18n="icomWlanLabel">电台端开启 WLAN：</strong>以 IC-705 为例，进入 <code>MENU → SET → WLAN & Internet → WLAN</code> 开启无线局域网。</li>
             <li data-i18n="icomNetwork"><strong data-i18n="icomNetworkLabel">配置网络与用户：</strong>使用 Access Point 热点模式，或让手机与电台连入同一 Wi-Fi。在 <code>Network User / Pass</code> 中创建用户名和密码（最长 16 个 ASCII 字符），确认控制端口（默认 <code>50001</code>）。</li>
@@ -831,6 +894,11 @@
               </ul>
             </li>
           </ol>
+          <figure class="setup-shot">
+            <img src="assets/screenshots/settings.webp" width="720" height="1524" alt="APRSdroid Mod 设置" data-i18n-alt="shotSettingsAlt" loading="lazy">
+            <figcaption data-i18n="storySetup">呼号、路径和连接入口都在设置页。</figcaption>
+          </figure>
+          </div>
         </div>
 
         <!-- Tab 2 -->
