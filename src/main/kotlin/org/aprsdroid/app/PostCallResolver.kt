@@ -1,5 +1,7 @@
 package org.aprsdroid.app
 
+import org.aprsdroid.app.model.PostType
+
 internal object PostCallResolver {
     /**
      * Resolves the station callsign associated with an APRS post.
@@ -11,9 +13,9 @@ internal object PostCallResolver {
         if (!explicitCall.isNullOrBlank()) {
             return explicitCall.trim()
         }
-        if (postType == StorageDatabase.Companion.Post.TYPE_POST ||
-            postType == StorageDatabase.Companion.Post.TYPE_INCMG ||
-            postType == StorageDatabase.Companion.Post.TYPE_TX
+        if (postType == PostType.TYPE_POST ||
+            postType == PostType.TYPE_INCMG ||
+            postType == PostType.TYPE_TX
         ) {
             val idx = cleanMessage.indexOf('>')
             if (idx > 0) {

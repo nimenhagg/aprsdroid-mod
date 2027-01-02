@@ -1,0 +1,5 @@
+<resources>
+    <string name="storage_upgrade_space">数据库升级空间不足。原有数据已保留，请释放空间后重试。</string>
+    <string name="storage_upgrade_failed">无法打开数据库，原有数据已保留。请重试或安装兼容的版本。</string>
+    <string name="storage_retry">重试</string>
+</resources>

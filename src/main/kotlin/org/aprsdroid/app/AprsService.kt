@@ -1,5 +1,11 @@
 package org.aprsdroid.app
 
+import org.aprsdroid.app.service.OrderedWorker
+import org.aprsdroid.app.service.ServicePost
+import kotlinx.coroutines.MainScope
+import org.aprsdroid.app.service.ServiceStartup
+import org.aprsdroid.app.data.local.DatabaseStore
+import org.aprsdroid.app.model.PostType
 import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Context
@@ -15,7 +21,6 @@ import android.util.Log
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import net.ab0oo.aprs.parser.APRSPacket
-import net.ab0oo.aprs.parser.CourseAndSpeedExtension
 import net.ab0oo.aprs.parser.Digipeater
 import net.ab0oo.aprs.parser.InformationField
 import net.ab0oo.aprs.parser.Parser
@@ -24,7 +29,7 @@ import net.ab0oo.aprs.parser.PositionPacket
 import org.aprsdroid.app.aprs.AprsCharsetDecoder
 import org.aprsdroid.app.aprs.AprsDao
 import org.aprsdroid.app.data.preferences.AprsServiceSettings
-import org.aprsdroid.app.data.repository.StorageDatabasePacketPostRepository
+import org.aprsdroid.app.data.repository.RoomPacketPostRepository
 import org.aprsdroid.app.location.LocationSource
 import org.aprsdroid.app.notification.LiveActivity
 import org.aprsdroid.app.notification.LiveBackendMode
@@ -39,7 +44,6 @@ import org.aprsdroid.app.service.ServiceEventBus
 import org.aprsdroid.app.service.ServicePostCoordinator
 import org.aprsdroid.app.service.ServiceRuntimeState
 import java.util.Locale
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 class AprsService : Service() {
@@ -147,10 +151,13 @@ class AprsService : Service() {
     private fun startNotifier(status: String, activity: LiveActivity, onStarted: () -> Unit = {}) {
         liveStatusVersion.incrementAndGet()
         val started = ServiceNotifier.instance.start(this, status, liveStatus(activity)) {
-            notifyLiveStatusChanged()
-            onStarted()
+            if (!startup.stopped) {
+                notifyLiveStatusChanged()
+                onStarted()
+            }
         }
         if (!started) {
+            startup.stop()
             val message = getString(R.string.service_foreground_start_failed)
             Toast.makeText(this, message, Toast.LENGTH_LONG).show()
             serviceSettings.serviceRunning = false
@@ -183,27 +190,27 @@ class AprsService : Service() {
 
     internal val packetSendCoordinator: PacketSendCoordinator by lazy {
         PacketSendCoordinator(
-            updateBackend = { packet -> backendCoordinator.submit(packet) },
+            updateBackend = { packet -> if (startup.ready) backendCoordinator.submit(packet) else null },
             onTxPost = { status, packetText ->
-                addPost(StorageDatabase.Companion.Post.TYPE_TX, status, packetText)
+                writes.submit(ServicePost(PostType.TYPE_TX, status, packetText))
             },
             onErrorPost = { errorText ->
-                addPost(StorageDatabase.Companion.Post.TYPE_ERROR, "Error", errorText)
+                writes.submit(ServicePost(PostType.TYPE_ERROR, "Error", errorText))
                 updateLiveStatus(LiveActivity.ERROR)
             },
-            postToMain = { task -> handler.post { task() } },
+            postToMain = { task -> handler.post { if (!startup.stopped) task() } },
             onFinished = { status -> sendPacketFinished(status) },
         )
     }
 
-    val db: StorageDatabase by lazy { StorageDatabase.open(this) }
+    val db: DatabaseStore by lazy { DatabaseStore.get(this) }
     val msgService: MessageService by lazy { MessageService(this) }
     val locSource: LocationSource by lazy { LocationSource.instanciateLocation(this, prefs) }
     val msgNotifier by lazy { msgService.createMessageNotifier() }
 
     private val packetPersistenceCoordinator: PacketPersistenceCoordinator by lazy {
         PacketPersistenceCoordinator(
-            repository = StorageDatabasePacketPostRepository(db),
+            repository = RoomPacketPostRepository(db),
             callSsid = { serviceSettings.callSsid },
             onOwnDigipeat = { lastDigi, information ->
                 Log.i(TAG, "got digipeated own packet")
@@ -226,19 +233,22 @@ class AprsService : Service() {
         )
     }
 
-    private val dbExecutor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "aprs-db-worker").apply { isDaemon = true }
+    private val startup = ServiceStartup(MainScope(), { db.open() }) { failure ->
+        serviceSettings.serviceRunning = false
+        Toast.makeText(this, failure.storageMessage(), Toast.LENGTH_LONG).show()
+        ServiceEventBus.updateLiveStatus(liveStatus(LiveActivity.ERROR))
+        stopSelf()
     }
+    private val writes = OrderedWorker<ServicePost>(64, { posts ->
+        packetPersistenceCoordinator.addPosts(posts)
+    }) { Log.e(TAG, "Persistence error: " + it.javaClass.simpleName) }
 
     private val servicePostCoordinator: ServicePostCoordinator by lazy {
         ServicePostCoordinator(
-            postToBackground = { task -> dbExecutor.execute(task) },
-            postToMain = { task -> handler.post { task() } },
+            submit = writes::submit,
+            statusText = { getString(it) },
+            postToMain = { task -> handler.post { if (!startup.stopped) task() } },
             connectionLoggingEnabled = { serviceSettings.connectionLoggingEnabled },
-            addPost = { postType, statusId, message ->
-                if (statusId != null) addPost(postType, statusId, message)
-                else addPost(postType, null as String?, message)
-            },
             sendPendingMessages = { msgService.sendPendingMessages() },
             stopService = { stopSelf() },
         )
@@ -254,10 +264,12 @@ class AprsService : Service() {
 
     @SuppressLint("WrongConstant")
     fun handleStart(i: Intent) {
+        if (startup.stopped) return
         when (i.action) {
             SERVICE_STOP -> {
                 serviceSettings.serviceRunning = false
-                if (serviceRuntimeState.isRunning) stopSelf()
+                startup.stop()
+                stopSelf()
                 return
             }
             SERVICE_SEND_PACKET -> {
@@ -289,32 +301,34 @@ class AprsService : Service() {
 
         val isOnce = (i.action == SERVICE_ONCE)
         val toastString = if (isOnce) {
-            if (!serviceRuntimeState.isRunning) {
-                singleShot = true
-            }
             getString(R.string.service_once)
         } else {
             getString(R.string.service_start)
         }
 
         startNotifier(serviceSettings.callSsid, LiveActivity.CONNECTING) {
-            showToast(String.format(toastString, serviceSettings.locationSourceName, serviceSettings.backendName))
-            if (!serviceRuntimeState.isRunning) {
-                serviceRuntimeState.markStarted()
-                startPoster()
-                ContextCompat.registerReceiver(
-                    this, msgNotifier,
-                    IntentFilter(MESSAGETX),
-                    ContextCompat.RECEIVER_NOT_EXPORTED
-                )
-            } else {
-                onPosterStarted()
-                if (isOnce) triggerImmediateLocation()
-            }
+            startup.start { startWhenReady(isOnce, toastString) }
         }
     }
 
-    fun startPoster() {
+    private fun startWhenReady(isOnce: Boolean, toastString: String) {
+        if (!serviceRuntimeState.isRunning) singleShot = isOnce
+        showToast(String.format(toastString, serviceSettings.locationSourceName, serviceSettings.backendName))
+        if (!serviceRuntimeState.isRunning) {
+            serviceRuntimeState.markStarted()
+            startPoster()
+            ContextCompat.registerReceiver(
+                this, msgNotifier,
+                IntentFilter(MESSAGETX),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        } else {
+            onPosterStarted()
+            if (isOnce) triggerImmediateLocation()
+        }
+    }
+
+    private fun startPoster() {
         updateLiveStatus(LiveActivity.CONNECTING)
         if (backendCoordinator.replaceAndStart()) {
             onPosterStarted()
@@ -329,6 +343,7 @@ class AprsService : Service() {
     }
 
     fun onPosterStarted() {
+        if (!startup.ready) return
         Log.d(TAG, "onPosterStarted")
         val locInfo = locSource.start(singleShot)
         val callssid = serviceSettings.callSsid
@@ -359,6 +374,7 @@ class AprsService : Service() {
     }
 
     override fun onDestroy() {
+        startup.stop()
         msgService.stop()
         serviceRuntimeState.markStopped()
         if (backendCoordinator.stop()) {
@@ -370,7 +386,8 @@ class AprsService : Service() {
         ServiceNotifier.instance.stop(this)
         notifyLiveStatusChanged()
         packetSendCoordinator.shutdownNow()
-        dbExecutor.shutdown()
+        writes.close()
+        super.onDestroy()
     }
 
     fun newPacket(payload: InformationField): APRSPacket {
@@ -446,6 +463,7 @@ class AprsService : Service() {
         statusPostfix: String,
         activity: LiveActivity,
     ) {
+        if (!startup.ready) return
         markTransientLiveStatus(activity, 2_500L)
         packetSendCoordinator.send(packet, statusPostfix)
     }
@@ -487,26 +505,6 @@ class AprsService : Service() {
         }
     }
 
-    fun parsePacket(ts: Long, message: String, source: Int) {
-        packetPersistenceCoordinator.parsePacket(ts, message, source)
-    }
-
-    fun getCSE(field: InformationField): CourseAndSpeedExtension? {
-        return packetPersistenceCoordinator.courseAndSpeed(field)
-    }
-
-    fun addPosition(ts: Long, ap: APRSPacket, field: InformationField, pos: AprsPosition, objectname: String?) {
-        packetPersistenceCoordinator.addPosition(ts, ap, field, pos, objectname)
-    }
-
-    fun addPost(t: Int, status: String?, message: String) {
-        packetPersistenceCoordinator.addPost(t, status, message)
-    }
-
-    fun addPost(t: Int, statusId: Int, message: String) {
-        addPost(t, getString(statusId), message)
-    }
-
     fun postAddPost(t: Int, statusId: Int, message: String) {
         servicePostCoordinator.post(t, statusId, message)
     }
@@ -514,12 +512,12 @@ class AprsService : Service() {
     fun postSubmit(post: String) {
         val cleanPost = AprsCharsetDecoder.repairString(post)
         markTransientLiveStatus(LiveActivity.RECEIVING, 2_500L)
-        postAddPost(StorageDatabase.Companion.Post.TYPE_INCMG, R.string.post_incmg, cleanPost)
+        postAddPost(PostType.TYPE_INCMG, R.string.post_incmg, cleanPost)
     }
 
     fun postAbort(post: String) {
         updateLiveStatus(LiveActivity.ERROR)
-        postAddPost(StorageDatabase.Companion.Post.TYPE_ERROR, R.string.post_error, post)
+        postAddPost(PostType.TYPE_ERROR, R.string.post_error, post)
     }
 
     fun postPosterStarted() {
@@ -527,6 +525,7 @@ class AprsService : Service() {
     }
 
     fun postLinkOn(link: Int) {
+        if (!startup.ready) return
         val reconnecting = serviceRuntimeState.linkError != 0
         serviceRuntimeState.markLinkOn()
         // The initial connection calls onPosterStarted; a reconnect does not.
@@ -537,6 +536,7 @@ class AprsService : Service() {
     }
 
     fun postLinkOff(link: Int) {
+        if (!startup.ready) return
         serviceRuntimeState.markLinkOff(link)
 
         val message = getString(R.string.status_linkoff, getString(link))

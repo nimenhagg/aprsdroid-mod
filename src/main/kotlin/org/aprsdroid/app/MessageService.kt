@@ -1,7 +1,8 @@
 package org.aprsdroid.app
 
+import org.aprsdroid.app.data.repository.MessageRepository
+import org.aprsdroid.app.model.MessageType
 import android.content.BroadcastReceiver
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.util.Log
@@ -10,7 +11,6 @@ import net.ab0oo.aprs.parser.MessagePacket
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
-import org.aprsdroid.app.StorageDatabase.Companion.Message
 import org.aprsdroid.app.service.AprsMessageEvent
 import org.aprsdroid.app.service.SendDisposition
 import org.aprsdroid.app.service.ServiceEventBus
@@ -28,8 +28,21 @@ internal fun pendingMessageAction(retryCount: Int, maxRetries: Int, delayMillis:
         else -> PendingMessageAction.SEND
     }
 
+/** Deduplication only suppresses storage and notification. Always echo the actual wire number. */
+internal suspend fun receiveAddressedMessage(
+    parsed: AprsMessageParser.Parsed,
+    storeAndNotify: suspend () -> Unit,
+    acknowledge: (String) -> Unit,
+    reply: (String) -> Unit,
+) {
+    storeAndNotify()
+    if (parsed.packet.messageNumber.isNotEmpty()) acknowledge(parsed.wireMessageNumber)
+    reply(parsed.packet.messageBody)
+}
+
 class MessageService(val s: AprsService) {
 
+    private val messages by lazy { MessageRepository(s.db) }
     private var scanQueued = false
     @Volatile
     private var stopped = false
@@ -52,8 +65,8 @@ class MessageService(val s: AprsService) {
         }
     }
 
-    fun storeNotifyMessage(ts: Long, srccall: String, msg: MessagePacket) {
-        val isNew = s.db.addMessage(ts, srccall, msg)
+    suspend fun storeNotifyMessage(ts: Long, srccall: String, msg: MessagePacket) {
+        val isNew = messages.receive(ts, srccall, msg.messageNumber, msg.messageBody)
         if (isNew) {
             ServiceNotifier.instance.notifyMessage(s, srccall, msg.messageBody)
         }
@@ -70,18 +83,18 @@ class MessageService(val s: AprsService) {
 
     }
 
-    fun handleMessage(ts: Long, ap: APRSPacket, parsedMsg: MessagePacket) {
+    suspend fun handleMessage(ts: Long, ap: APRSPacket, parsedMsg: MessagePacket) {
         val parsed = AprsMessageParser.reparseIncoming(parsedMsg)
         val msg = parsed.packet
         val callssid = s.prefs.getCallSsid()
         if (AprsPacket.sameMessageCallsign(msg.targetCallsign, callssid)) {
             if (msg.isAck || msg.isRej) {
                 val newType = if (msg.isAck) {
-                    Message.TYPE_OUT_ACKED
+                    MessageType.TYPE_OUT_ACKED
                 } else {
-                    Message.TYPE_OUT_REJECTED
+                    MessageType.TYPE_OUT_REJECTED
                 }
-                s.db.updateMessageAcked(ap.sourceCall, msg.messageNumber, newType)
+                messages.acknowledge(ap.sourceCall, msg.messageNumber, newType)
                 ServiceEventBus.postMessageEvent(
                     AprsMessageEvent(
                         destination = ap.sourceCall,
@@ -94,10 +107,10 @@ class MessageService(val s: AprsService) {
             } else {
                 parsed.replyAck?.let { replyAck ->
                     if (replyAck.isNotEmpty()) {
-                        s.db.updateMessageAcked(
+                        messages.acknowledge(
                             ap.sourceCall,
                             replyAck,
-                            Message.TYPE_OUT_ACKED,
+                            MessageType.TYPE_OUT_ACKED,
                         )
                         ServiceEventBus.postMessageEvent(
                             AprsMessageEvent(
@@ -115,14 +128,12 @@ class MessageService(val s: AprsService) {
                     replyAckState.rememberIncoming(ap.sourceCall, msg.messageNumber)
                 }
 
-                storeNotifyMessage(ts, ap.sourceCall, msg)
-                if (msg.messageNumber.isNotEmpty()) {
-                    val ack = s.newPacket(
-                        MessagePacket(ap.sourceCall, "ack", parsed.wireMessageNumber),
-                    )
-                    s.sendPacket(ack)
-                }
-                checkAndReplyAprsQuery(ap.sourceCall, msg.messageBody)
+                receiveAddressedMessage(
+                    parsed,
+                    storeAndNotify = { storeNotifyMessage(ts, ap.sourceCall, msg) },
+                    acknowledge = { number -> s.sendPacket(s.newPacket(MessagePacket(ap.sourceCall, "ack", number))) },
+                    reply = { body -> checkAndReplyAprsQuery(ap.sourceCall, body) },
+                )
             }
         } else if (msg.targetCallsign.split("-")[0].equals(s.prefs.getCallsign(), ignoreCase = true) && !msg.isAck && !msg.isRej) {
             if (AprsPacket.sameMessageCallsign(ap.sourceCall, callssid)) return
@@ -163,64 +174,58 @@ class MessageService(val s: AprsService) {
         }
     }
 
-    private fun scanPendingMessages() {
+    private suspend fun scanPendingMessages() {
         if (stopped) return
         var nextRun = Long.MAX_VALUE
         // A link-up event wakes the queue. During PTT/cooldown try again shortly, not at the ACK timeout.
         var blocked = AprsService.link_error != 0
 
-        s.db.getPendingMessages(NUM_OF_RETRIES).use { c ->
-            while (!stopped && c.moveToNext()) {
-                val id = c.getLong(0)
-                val ts = c.getLong(Message.COLUMN_TS)
-                val retrycnt = c.getInt(Message.COLUMN_RETRYCNT)
-                val call = c.getString(Message.COLUMN_CALL)
-                val tSend = if (retrycnt == 0) 0L else ts + getRetryDelayMS(retrycnt) - System.currentTimeMillis()
+        for (row in messages.pending(NUM_OF_RETRIES)) {
+            if (stopped) return
+            val id = row.id
+            val ts = row.ts ?: continue
+            val retrycnt = row.retryCnt ?: continue
+            val call = row.call ?: continue
+            val tSend = if (retrycnt == 0) 0L else ts + getRetryDelayMS(retrycnt) - System.currentTimeMillis()
 
-                fun update(values: ContentValues) {
-                    if (s.db.updatePendingMessage(id, ts, retrycnt, values) != 0) {
-                        ServiceEventBus.invalidateConversation(call)
+            suspend fun update(state: Int, sentAt: Long = ts, count: Int = retrycnt) {
+                if (messages.advance(row, state, sentAt, count) != 0) {
+                    ServiceEventBus.invalidateConversation(call)
+                }
+            }
+
+            Log.d(TAG, "pending message $id: $retrycnt/$NUM_OF_RETRIES (${tSend / 1000}s)")
+            when (pendingMessageAction(retrycnt, NUM_OF_RETRIES, tSend)) {
+                PendingMessageAction.ABORT -> update(MessageType.TYPE_OUT_ABORTED)
+                PendingMessageAction.SEND -> {
+                    if (blocked) continue
+                    val msg = try {
+                        val wireMsgId = replyAckState.decorateOutgoing(call, row.msgId.orEmpty())
+                        s.newPacket(MessagePacket(call, row.text.orEmpty(), wireMsgId))
+                    } catch (e: RuntimeException) {
+                        Log.e(TAG, "Cannot build queued message $id", e)
+                        update(MessageType.TYPE_OUT_FAILED)
+                        continue
+                    }
+                    if (stopped) return
+                    when (s.sendQueuedMessage(msg)) {
+                        SendDisposition.ACCEPTED -> {
+                            update(MessageType.TYPE_OUT_NEW, System.currentTimeMillis(), retrycnt + 1)
+                            nextRun = min(nextRun, getRetryDelayMS(retrycnt + 1))
+                        }
+                        SendDisposition.BUSY -> {
+                            blocked = true
+                            nextRun = min(nextRun, 1_000L)
+                        }
+                        SendDisposition.OFFLINE -> blocked = true
+                        SendDisposition.UNSUPPORTED_TEXT -> update(MessageType.TYPE_OUT_UNSUPPORTED_TEXT)
+                        SendDisposition.FAILED -> update(MessageType.TYPE_OUT_FAILED)
                     }
                 }
-
-                fun finish(type: Int) = update(ContentValues().apply { put(Message.TYPE, type) })
-
-                Log.d(TAG, "pending message $id: $retrycnt/$NUM_OF_RETRIES (${tSend / 1000}s)")
-                when (pendingMessageAction(retrycnt, NUM_OF_RETRIES, tSend)) {
-                    PendingMessageAction.ABORT -> finish(Message.TYPE_OUT_ABORTED)
-                    PendingMessageAction.SEND -> {
-                        if (blocked) continue
-                        val msg = try {
-                            val wireMsgId = replyAckState.decorateOutgoing(call, c.getString(Message.COLUMN_MSGID))
-                            s.newPacket(MessagePacket(call, c.getString(Message.COLUMN_TEXT), wireMsgId))
-                        } catch (e: RuntimeException) {
-                            Log.e(TAG, "Cannot build queued message $id", e)
-                            finish(Message.TYPE_OUT_FAILED)
-                            continue
-                        }
-                        if (stopped) return
-                        when (s.sendQueuedMessage(msg)) {
-                            SendDisposition.ACCEPTED -> {
-                                update(ContentValues().apply {
-                                    put(Message.RETRYCNT, retrycnt + 1)
-                                    put(Message.TS, System.currentTimeMillis())
-                                })
-                                nextRun = min(nextRun, getRetryDelayMS(retrycnt + 1))
-                            }
-                            SendDisposition.BUSY -> {
-                                blocked = true
-                                nextRun = min(nextRun, 1_000L)
-                            }
-                            SendDisposition.OFFLINE -> blocked = true
-                            SendDisposition.UNSUPPORTED_TEXT -> finish(Message.TYPE_OUT_UNSUPPORTED_TEXT)
-                            SendDisposition.FAILED -> finish(Message.TYPE_OUT_FAILED)
-                        }
-                    }
-                    PendingMessageAction.WAIT -> {
-                        // Includes the final post-send timeout. Queue rescans must not
-                        // strand retrycnt == NUM_OF_RETRIES without a wake-up.
-                        nextRun = min(nextRun, tSend)
-                    }
+                PendingMessageAction.WAIT -> {
+                    // Includes the final post-send timeout. Queue rescans must not
+                    // strand retrycnt == NUM_OF_RETRIES without a wake-up.
+                    nextRun = min(nextRun, tSend)
                 }
             }
         }

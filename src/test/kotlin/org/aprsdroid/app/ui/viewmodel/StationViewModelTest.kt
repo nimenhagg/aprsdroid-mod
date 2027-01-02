@@ -46,7 +46,7 @@ class StationViewModelTest {
         override suspend fun getStationDetails(
             targetCall: String,
             myCall: String,
-            postLimit: String,
+            postLimit: Int,
         ): StationDetailsData {
             queryCount++
             return StationDetailsData(

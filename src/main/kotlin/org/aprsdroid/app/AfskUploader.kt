@@ -1,5 +1,6 @@
 package org.aprsdroid.app
 
+import org.aprsdroid.app.model.PostType
 import android.content.Intent
 import android.media.AudioTrack
 import android.util.Log
@@ -113,7 +114,7 @@ class AfskUploader(
 
     fun log(s: String) {
         Log.i(TAG, s)
-        service.postAddPost(StorageDatabase.Companion.Post.TYPE_INFO, R.string.post_info, s)
+        service.postAddPost(PostType.TYPE_INFO, R.string.post_info, s)
     }
 
     fun postAbort(s: String) {

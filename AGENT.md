@@ -10,6 +10,7 @@
 | Android | minSdk 28 / compileSdk 37.2 / targetSdk 37 |
 | Build | Gradle 9.8.1 / AGP 9.4.1 / Java 17 |
 | Kotlin / Compose Compiler | 2.5.0 |
+| 存储 | Room 3.0.3 / KSP 2.3.16 / storage.db v8 |
 | Graywolf RX | 0.14.14，commit `b589e68654f40903d005c9df38640a2be7c287b4` |
 | MapLibre | 13.8.0 |
 | Application ID | Release: `me.nimenhagg.aprsdroidic705mod`; Debug Canary: `me.nimenhagg.aprsdroidic705mod.debug` |
@@ -24,7 +25,8 @@ README 的稳定版说明以 GitHub Release 资产为准。当前源码的工具
 - PTT OFF 必须遵守 ACK、安全状态和 watchdog 语义；本地 UDP send 成功不等于电台确认 RX。
 - IC-705 CONTROL / CI-V / AUDIO 使用角色化 liveness 与局部 recovery，不恢复“一条通道超时就 teardown 整个 session”。
 - 更新检查：应用启动时自动检查一次（支持在设置中开启/关闭，默认开启；支持在 Release 中加入 `[skip-update-prompt]` 等静默标记抑制启动弹窗）；无更新、网络失败或解析失败均静默；仅发现非静默的新版本时弹窗提示。设置页仍可手动检查更新；不得后台周期轮询，也不得自动下载/安装。
-- 数据库与高并发性能：SQLite 必须保持 WAL 模式并发读写；`posts` 表查询必须利用 `call` 与 `timestamp` 索引；高吞吐突发任务与 UI 刷新必须遵循协程 `Channel.CONFLATED` 节流折叠原则；通知栏 IPC 必须保持限流保护。
+- 所有入口共用 `DatabaseStore`，使用 AndroidSQLiteDriver 和 WAL。保留 v1～v7 直达 v8 的迁移、原始字段、序列高水位和独立清理策略。不得删库降级、双写或在主线程等待就绪。
+- 报文按 FIFO 保存，写入与发射分开。界面查询通过 `Channel.CONFLATED` 合并，前台状态通知至少间隔 1000 ms。台站详情按 `posts.call` 查索引，仅 `call IS NULL` 的历史分支允许按正文匹配。时间列为 `ts`。
 - 没有完整协议迁移设计前，不要擅自强制 TLS；不要用厂商/机型特判掩盖状态机问题。
 - AGP 9 使用 built-in Kotlin；Java 17 是基线，不为版本数字随意切换 Java 21。
 - Build identity isolation: the stable `applicationId` and `Mod-v` update track belong to `release`; `.debug`, the Debug app label, `IS_DEBUG_TRACK=true`, and the Canary tag/version suffix belong only to `debug`.
@@ -52,13 +54,15 @@ README 的稳定版说明以 GitHub Release 资产为准。当前源码的工具
 常用完整验证：
 
 ```bash
-./gradlew verifyReleaseVersion \
+./gradlew verifyArchitecture verifyReleaseVersion \
   testArm64OpenglDebugUnitTest \
-  lintArm64OpenglDebug \
+  lintArm64OpenglDebug lintArm64OpenglRelease \
   assembleArm64OpenglRelease \
   assembleArm32OpenglRelease \
   --no-daemon --stacktrace
 ```
+
+存储变更需在专用调试设备上运行 `./gradlew connectedArm64OpenglDebugAndroidTest` 和 `python3 .github/scripts/verify_room_tests.py`。CI 在 API 28、35 上核对每条 Room 用例和强杀恢复，并检查 `schemas/` 下全部变更。正式包和调试包的数据独立。禁止对已安装的正式版做调试清理或强杀测试。
 
 Graywolf / AFSK RX 变更还必须：
 

@@ -1,5 +1,6 @@
 package org.aprsdroid.app.ui.screen
 
+import org.aprsdroid.app.model.PostType
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -79,7 +80,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.aprsdroid.app.R
-import org.aprsdroid.app.StorageDatabase
 import org.aprsdroid.app.model.LogPostItem
 import org.aprsdroid.app.ui.component.ScreenScaffold
 import org.aprsdroid.app.ui.prefs.rememberCompactListMode
@@ -113,10 +113,10 @@ fun LogScreen(
         items.filter { item ->
             val matchesFilter = when (selectedFilterType) {
                 -1 -> true
-                StorageDatabase.Companion.Post.TYPE_TX -> item.type == StorageDatabase.Companion.Post.TYPE_TX
-                StorageDatabase.Companion.Post.TYPE_POST -> item.type == StorageDatabase.Companion.Post.TYPE_POST || item.type == StorageDatabase.Companion.Post.TYPE_INCMG
-                StorageDatabase.Companion.Post.TYPE_ERROR -> item.type == StorageDatabase.Companion.Post.TYPE_ERROR
-                StorageDatabase.Companion.Post.TYPE_INFO -> item.type == StorageDatabase.Companion.Post.TYPE_INFO
+                PostType.TYPE_TX -> item.type == PostType.TYPE_TX
+                PostType.TYPE_POST -> item.type == PostType.TYPE_POST || item.type == PostType.TYPE_INCMG
+                PostType.TYPE_ERROR -> item.type == PostType.TYPE_ERROR
+                PostType.TYPE_INFO -> item.type == PostType.TYPE_INFO
                 else -> true
             }
             val matchesSearch = if (searchQuery.isBlank()) true else {
@@ -333,18 +333,18 @@ fun LogScreen(
                             label = { Text(stringResource(R.string.log_filter_all)) }
                         )
                         FilterChip(
-                            selected = selectedFilterType == StorageDatabase.Companion.Post.TYPE_POST,
-                            onClick = { selectedFilterType = StorageDatabase.Companion.Post.TYPE_POST },
+                            selected = selectedFilterType == PostType.TYPE_POST,
+                            onClick = { selectedFilterType = PostType.TYPE_POST },
                             label = { Text(stringResource(R.string.log_filter_rx)) }
                         )
                         FilterChip(
-                            selected = selectedFilterType == StorageDatabase.Companion.Post.TYPE_TX,
-                            onClick = { selectedFilterType = StorageDatabase.Companion.Post.TYPE_TX },
+                            selected = selectedFilterType == PostType.TYPE_TX,
+                            onClick = { selectedFilterType = PostType.TYPE_TX },
                             label = { Text(stringResource(R.string.log_filter_tx)) }
                         )
                         FilterChip(
-                            selected = selectedFilterType == StorageDatabase.Companion.Post.TYPE_ERROR,
-                            onClick = { selectedFilterType = StorageDatabase.Companion.Post.TYPE_ERROR },
+                            selected = selectedFilterType == PostType.TYPE_ERROR,
+                            onClick = { selectedFilterType = PostType.TYPE_ERROR },
                             label = { Text(stringResource(R.string.log_filter_error)) }
                         )
                     }
@@ -440,22 +440,22 @@ private fun LogPacketCard(
     }
 
     val (badgeLabel, badgeContainer, badgeContent) = when (item.type) {
-        StorageDatabase.Companion.Post.TYPE_TX -> Triple(
+        PostType.TYPE_TX -> Triple(
             stringResource(R.string.log_badge_tx),
             MaterialTheme.colorScheme.tertiaryContainer,
             MaterialTheme.colorScheme.onTertiaryContainer
         )
-        StorageDatabase.Companion.Post.TYPE_POST, StorageDatabase.Companion.Post.TYPE_INCMG -> Triple(
+        PostType.TYPE_POST, PostType.TYPE_INCMG -> Triple(
             stringResource(R.string.log_badge_rx),
             MaterialTheme.colorScheme.secondaryContainer,
             MaterialTheme.colorScheme.onSecondaryContainer
         )
-        StorageDatabase.Companion.Post.TYPE_ERROR -> Triple(
+        PostType.TYPE_ERROR -> Triple(
             "ERROR",
             MaterialTheme.colorScheme.errorContainer,
             MaterialTheme.colorScheme.onErrorContainer
         )
-        StorageDatabase.Companion.Post.TYPE_INFO -> Triple(
+        PostType.TYPE_INFO -> Triple(
             "INFO",
             MaterialTheme.colorScheme.surfaceContainerHigh,
             MaterialTheme.colorScheme.onSurfaceVariant
@@ -536,9 +536,9 @@ private fun LogPacketCard(
             Spacer(modifier = Modifier.height(if (compact) 3.dp else 4.dp))
 
             val msg = item.message
-            val isPacket = (item.type == StorageDatabase.Companion.Post.TYPE_POST ||
-                    item.type == StorageDatabase.Companion.Post.TYPE_INCMG ||
-                    item.type == StorageDatabase.Companion.Post.TYPE_TX) && msg.contains(">")
+            val isPacket = (item.type == PostType.TYPE_POST ||
+                    item.type == PostType.TYPE_INCMG ||
+                    item.type == PostType.TYPE_TX) && msg.contains(">")
 
             if (isPacket) {
                 val colonIdx = msg.indexOf(':')
@@ -571,7 +571,7 @@ private fun LogPacketCard(
                     text = msg,
                     fontFamily = FontFamily.Default,
                     fontSize = 13.sp,
-                    color = if (item.type == StorageDatabase.Companion.Post.TYPE_ERROR) {
+                    color = if (item.type == PostType.TYPE_ERROR) {
                         MaterialTheme.colorScheme.error
                     } else {
                         MaterialTheme.colorScheme.onSurface

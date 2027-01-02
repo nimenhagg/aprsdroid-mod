@@ -1,5 +1,8 @@
 package org.aprsdroid.app
 
+import org.aprsdroid.app.data.repository.MapStationRepository
+import org.aprsdroid.app.data.repository.StationRepository
+import org.aprsdroid.app.data.local.DatabaseStore
 import android.graphics.Point
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -29,7 +32,7 @@ abstract class MapLoaderBase(
     protected val eventBus: ServiceEventBus
 ) : MapMenuHelper() {
 
-    val db: StorageDatabase by lazy { StorageDatabase.open(this) }
+    val db: DatabaseStore by lazy { DatabaseStore.get(this) }
     private var packetCollector: Job? = null
 
     override fun onDestroy() {
@@ -75,33 +78,19 @@ abstract class MapLoaderBase(
         }
     }
 
-    fun load_stations(): ArrayList<Station> {
-        val s = ArrayList<Station>()
-        val ageTs = (System.currentTimeMillis() - prefs.getShowAge()).toString()
-        val filter = if (showObjects) "TS > ? OR CALL=?" else "(ORIGIN IS NULL AND TS > ?) OR CALL=?"
-        val c = db.getStations(filter, arrayOf(ageTs, targetcall), null)
-        try {
-            c.moveToFirst()
-            while (!c.isAfterLast) {
-            val call = c.getString(StorageDatabase.Companion.Station.COLUMN_MAP_CALL)
-            val lat = c.getInt(StorageDatabase.Companion.Station.COLUMN_MAP_LAT)
-            val lon = c.getInt(StorageDatabase.Companion.Station.COLUMN_MAP_LON)
-            val symbol = c.getString(StorageDatabase.Companion.Station.COLUMN_MAP_SYMBOL)
-            val origin = c.getString(StorageDatabase.Companion.Station.COLUMN_MAP_ORIGIN)
-            val qrg = c.getString(StorageDatabase.Companion.Station.COLUMN_MAP_QRG)
-            val comment = c.getString(StorageDatabase.Companion.Station.COLUMN_MAP_COMMENT)
-            val speed = c.getInt(StorageDatabase.Companion.Station.COLUMN_MAP_SPEED)
-            val cse = c.getInt(StorageDatabase.Companion.Station.COLUMN_MAP_CSE)
+    protected val stationRepository by lazy { StationRepository(db) }
+    private val mapRepository by lazy { MapStationRepository(db, prefs) }
 
-            if (!call.isNullOrEmpty()) {
-                s.add(newStation(call, origin, symbol, lat / 1000000.0, lon / 1000000.0, qrg, comment, speed, cse, null))
-            }
-                c.moveToNext()
-            }
-        } finally {
-            c.close()
+    private suspend fun load_stations(): ArrayList<Station> {
+        val stations = ArrayList<Station>()
+        for (row in mapRepository.rows(showObjects, targetcall)) {
+            val call = row.call?.takeIf { it.isNotEmpty() } ?: continue
+            stations.add(newStation(
+                call, row.origin, row.symbol, (row.lat ?: 0) / 1_000_000.0, (row.lon ?: 0) / 1_000_000.0,
+                row.qrg, row.comment, row.speed ?: 0, row.course ?: 0, null,
+            ))
         }
-        return s
+        return stations
     }
 
     fun load_finished(s: ArrayList<Station>) {

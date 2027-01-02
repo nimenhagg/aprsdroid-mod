@@ -1,6 +1,5 @@
 package org.aprsdroid.app.ui.viewmodel
 
-import android.content.ContentValues
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,7 +9,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import org.aprsdroid.app.StorageDatabase
 import org.aprsdroid.app.data.repository.LatestQuery
 import org.aprsdroid.app.data.repository.MessageSource
 import org.aprsdroid.app.model.MessageItem
@@ -76,21 +74,14 @@ class MessageChatViewModel(
 
     fun restartMessage(item: MessageItem, call: String, onRestartTriggered: () -> Unit) {
         viewModelScope.launch {
-            val cv = ContentValues().apply {
-                put(StorageDatabase.Companion.Message.TYPE, StorageDatabase.Companion.Message.TYPE_OUT_NEW)
-                put(StorageDatabase.Companion.Message.RETRYCNT, 0)
-                put(StorageDatabase.Companion.Message.TS, System.currentTimeMillis())
-            }
-            repository.updateMessage(item.id, cv)
-            onRestartTriggered()
+            if (repository.retry(item.id) != 0) onRestartTriggered()
             refreshAfterMutation(call)
         }
     }
 
     fun abortMessage(item: MessageItem, call: String, onAbortTriggered: () -> Unit) {
         viewModelScope.launch {
-            repository.updateMessageType(item.id, StorageDatabase.Companion.Message.TYPE_OUT_ABORTED)
-            onAbortTriggered()
+            if (repository.cancel(item.id) != 0) onAbortTriggered()
             refreshAfterMutation(call)
         }
     }

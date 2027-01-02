@@ -1,30 +1,25 @@
 package org.aprsdroid.app
 
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import org.aprsdroid.app.data.local.DatabaseStore
+import org.aprsdroid.app.data.repository.LogRepository
 import android.app.Activity
 import android.content.Context
-import android.content.DialogInterface
 import android.content.Intent
-import android.os.Build
 import android.os.Environment
-import android.os.Handler
-import android.os.Looper
-import android.util.Log
-import android.view.Menu
-import android.view.MenuItem
-import android.view.View
-import android.widget.AdapterView.AdapterContextMenuInfo
-import android.widget.EditText
 import android.widget.Toast
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import org.aprsdroid.app.location.LocationSource
 import java.io.File
-import java.io.PrintWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.Executors
 
 object UIHelper {
     const val TAG = "APRSdroid.UIHelper"
@@ -47,7 +42,6 @@ object UIHelper {
         }
         ctx.startActivity(Intent.createChooser(intent, file.toString()))
     }
-
 
     @JvmStatic
     fun openCallsignDetails(context: Context, callsign: String) {
@@ -115,74 +109,55 @@ object UrlOpener {
         }
 }
 
-
-class StorageCleaner(private val context: Context, private val storage: StorageDatabase, private val onPost: () -> Unit) {
-    private val executor = Executors.newSingleThreadExecutor()
-    private val handler = Handler(Looper.getMainLooper())
-
+class StorageCleaner(
+    private val activity: ComponentActivity,
+    private val storage: DatabaseStore,
+    private val onPost: () -> Unit,
+) {
     fun execute() {
-        executor.submit {
-            Log.d("StorageCleaner", "trimming...")
-            storage.trimPosts(Long.MAX_VALUE)
-            handler.post {
-                onPost()
-            }
+        activity.lifecycleScope.launch {
+            LogRepository(storage).trim(Long.MAX_VALUE)
+            onPost()
         }
     }
 }
 
-
 class LogExporter(
-    private val activity: Activity,
-    private val storage: StorageDatabase,
+    private val activity: ComponentActivity,
+    private val storage: DatabaseStore,
     private val call: String?,
-    private val onDone: () -> Unit
+    private val onDone: () -> Unit,
 ) {
-    private val executor = Executors.newSingleThreadExecutor()
-    private val handler = Handler(Looper.getMainLooper())
-
     fun execute() {
-        val filename = String.format("aprsdroid-%s.log", SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()))
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+        val filename = "aprsdroid-$stamp.log"
         val directory = UIHelper.getExportDirectory(activity)
-        val file = File(directory, filename)
-
-        executor.submit {
-            Log.d("LogExporter", "saving " + filename + " for callsign " + call)
-            val c = storage.getExportPosts(call)
-            var error: String? = null
-            if (c.count == 0) {
-                error = activity.getString(R.string.export_empty)
-                c.close()
-            } else {
-                try {
+        activity.lifecycleScope.launch {
+            val file = File(directory, filename)
+            val error = try {
+                withContext(Dispatchers.IO) {
                     directory.mkdirs()
-                    val fo = PrintWriter(file)
-                    while (c.moveToNext()) {
-                        val ts = c.getString(StorageDatabase.Companion.Post.COLUMN_TSS)
-                        val tpe = c.getInt(StorageDatabase.Companion.Post.COLUMN_TYPE)
-                        val packet = c.getString(StorageDatabase.Companion.Post.COLUMN_MESSAGE)
-                        fo.print(ts)
-                        fo.print("\t")
-                        fo.print(if (tpe == StorageDatabase.Companion.Post.TYPE_INCMG) "RX" else "TX")
-                        fo.print("\t")
-                        fo.println(packet)
+                    val temp = File.createTempFile("export-", ".tmp", directory)
+                    try {
+                        val written = temp.bufferedWriter().use { LogRepository(storage).export(call, it) }
+                        if (written) {
+                            check(temp.renameTo(file))
+                            null
+                        } else activity.getString(R.string.export_empty)
+                    } finally {
+                        temp.delete()
                     }
-                    fo.close()
-                } catch (e: Exception) {
-                    error = e.message
-                } finally {
-                    c.close()
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.message ?: e.javaClass.simpleName
             }
-
-            val errorMessage = error
-            handler.post {
-                onDone()
-                if (errorMessage != null) {
-                    Toast.makeText(activity, errorMessage, Toast.LENGTH_SHORT).show()
-                } else {
-                    UIHelper.shareFile(activity, file, filename)
-                }
+            onDone()
+            if (error != null) {
+                Toast.makeText(activity, error, Toast.LENGTH_SHORT).show()
+            } else {
+                UIHelper.shareFile(activity, file, filename)
             }
         }
     }

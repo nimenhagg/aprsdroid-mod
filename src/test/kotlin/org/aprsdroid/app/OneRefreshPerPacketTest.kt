@@ -54,7 +54,7 @@ class OneRefreshPerPacketTest {
         override suspend fun getHubData(
             myCall: String,
             maxAgeMs: Long,
-            limit: String,
+            limit: Int,
             includeStations: Boolean,
             searchQuery: String,
         ): HubData {

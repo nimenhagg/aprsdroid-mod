@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Test, Lint & Build ARM64
+    name: Test, Lint & Build ARM64 and ARMv7
     runs-on: ubuntu-latest
 
     steps:
@@ -68,11 +68,20 @@ jobs:
           bash .github/scripts/build_hamlib_jni_android.sh arm64-v8a
           test -s build/generated/hamlibJniLibs/arm64-v8a/libaprs_hamlib.so
 
-      - name: Run unit tests, blocking lint, and ARM64 builds
+      - name: Build ARMv7 native dependencies
+        run: |
+          bash .github/scripts/build_graywolf_android.sh armeabi-v7a
+          bash .github/scripts/build_hamlib_android.sh armeabi-v7a
+          bash .github/scripts/build_hamlib_jni_android.sh armeabi-v7a
+
+      - name: Run unit tests, blocking lint, and both ARM builds
         env:
           JAVA_TOOL_OPTIONS: "-Dorg.gradle.native=false -Dorg.gradle.vfs.watch=false"
         run: |
+          set -euo pipefail
           chmod +x gradlew
+          # Force KSP to export v8 again even if the checked-in schema looks current.
+          rm schemas/org.aprsdroid.app.data.local.AprsDatabase/8.json
           ./gradlew \
             verifyArchitecture \
             verifyReleaseVersion \
@@ -81,7 +90,20 @@ jobs:
             lintArm64OpenglRelease \
             assembleArm64OpenglDebug \
             assembleArm64OpenglRelease \
-            --no-daemon --stacktrace
+            assembleArm32OpenglRelease \
+            --no-daemon --stacktrace 2>&1 | tee verify.log
+
+      - name: Check generated Room schemas and ARMv7 packaging
+        run: |
+          set -euo pipefail
+          git diff --exit-code HEAD -- schemas/
+          test -z "$(git status --porcelain --untracked-files=all -- schemas/)"
+          apk=$(find build/outputs/apk/arm32Opengl/release -name '*.apk' -print -quit)
+          for lib in libaprs_graywolf.so libhamlib.so libaprs_hamlib.so libc++_shared.so; do
+            dir=hamlibJniLibs
+            if [[ "$lib" == libaprs_graywolf.so ]]; then dir=rustJniLibs; fi
+            unzip -p "$apk" "lib/armeabi-v7a/$lib" | cmp - "build/generated/$dir/armeabi-v7a/$lib"
+          done
 
       - name: Verify Graywolf is packaged
         run: |
@@ -135,12 +157,69 @@ jobs:
             test "$actual" = "$expected"
           done
 
-      - name: Upload debug APK and lint reports
+      - name: Upload debug APK and verification reports
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-arm64-${{ github.sha }}
           path: |
             build/outputs/apk/arm64Opengl/debug/*.apk
+            verify.log
+            build/test-results/
+            build/reports/tests/
             build/reports/lint-results-arm64OpenglDebug.*
             build/reports/lint-results-arm64OpenglRelease.*
+          if-no-files-found: error
+
+  room:
+    name: Android Room API ${{ matrix.api }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [28, 35]
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: gradle
+      - name: Start Android emulator
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          set -euo pipefail
+          sudo chmod 666 /dev/kvm
+          image="system-images;android-$API;google_apis;x86_64"
+          sdkmanager "emulator" "$image"
+          echo no | avdmanager create avd -n room -k "$image" --force
+          "$ANDROID_HOME/emulator/emulator" -avd room -no-window -no-audio -no-boot-anim \
+            -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          timeout 360 bash -c 'until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 2; done'
+          adb shell input keyevent 82
+      - name: Run Room migration, repository and crash recovery tests
+        run: |
+          set -euo pipefail
+          bash gradlew connectedX8664MultiDebugAndroidTest --no-daemon --stacktrace \
+            -Pandroid.testInstrumentationRunnerArguments.annotation=org.aprsdroid.app.RoomContract \
+            -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true 2>&1 | tee connected.log
+          python3 .github/scripts/verify_room_tests.py
+          python3 .github/scripts/test_room_recovery.py | tee recovery.log
+          git diff --exit-code HEAD -- schemas/
+          test -z "$(git status --porcelain --untracked-files=all -- schemas/)"
+      - name: Upload Android results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: room-api-${{ matrix.api }}-${{ github.sha }}
+          path: |
+            emulator.log
+            connected.log
+            recovery.log
+            build/outputs/androidTest-results/
+            build/reports/androidTests/
           if-no-files-found: error

@@ -13,6 +13,12 @@ plugins {
 	id("com.github.triplet.play") version "4.1.2"
 	alias(libs.plugins.androidApplication)
 	alias(libs.plugins.composeCompiler)
+	alias(libs.plugins.ksp)
+	alias(libs.plugins.room)
+}
+
+room3 {
+	schemaDirectory("$projectDir/schemas")
 }
 
 allprojects {
@@ -365,6 +371,9 @@ play {
 }
 
 dependencies {
+	implementation libs.room.runtime
+	ksp libs.room.compiler
+	androidTestImplementation libs.room.testing
 	implementation fileTree(include: ['*.jar'], dir: 'libs')
 	arm64VulkanImplementation "org.maplibre.gl:android-sdk-vulkan:${maplibre_version}"
 	arm64OpenglImplementation "org.maplibre.gl:android-sdk-opengl:${maplibre_version}"

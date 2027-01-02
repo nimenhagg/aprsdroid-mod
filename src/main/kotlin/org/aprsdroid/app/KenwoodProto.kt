@@ -1,5 +1,6 @@
 package org.aprsdroid.app
 
+import org.aprsdroid.app.model.PostType
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -119,7 +120,7 @@ class KenwoodProto(val service: AprsService, isStream: InputStream, osStream: Ou
                     }
                 }
                 if (service.prefs.getBoolean("kenwood.gps_debug", false)) {
-                    service.postAddPost(StorageDatabase.Companion.Post.TYPE_TX, R.string.p_conn_kwd, nmea.trim())
+                    service.postAddPost(PostType.TYPE_TX, R.string.p_conn_kwd, nmea.trim())
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "error queueing NMEA: $e")

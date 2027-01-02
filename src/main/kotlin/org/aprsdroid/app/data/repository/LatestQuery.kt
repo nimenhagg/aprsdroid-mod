@@ -4,6 +4,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** Serial, conflated queries. Request/result callbacks share the caller's scope dispatcher. */
@@ -30,7 +32,9 @@ internal class LatestQuery<Request, Result>(
                     // A filter toggle during IO must not publish the previous filter's rows.
                     if (current == latest) onResult(result, current)
                 } catch (cancelled: CancellationException) {
-                    throw cancelled
+                    // A failed open cancels the request. A retained ViewModel must accept refreshes
+                    // after the user retries. Only cancellation of the owner ends the consumer.
+                    currentCoroutineContext().ensureActive()
                 } catch (error: Exception) {
                     onFailure(error)
                 }

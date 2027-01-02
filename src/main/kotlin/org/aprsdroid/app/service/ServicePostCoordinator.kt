@@ -1,6 +1,6 @@
 package org.aprsdroid.app.service
 
-import org.aprsdroid.app.StorageDatabase
+import org.aprsdroid.app.model.PostType
 
 internal enum class PostFollowUp {
     NONE,
@@ -12,48 +12,40 @@ internal fun shouldDispatchServicePost(
     postType: Int,
     connectionLoggingEnabled: Boolean,
 ): Boolean {
-    return postType != StorageDatabase.Companion.Post.TYPE_INFO || connectionLoggingEnabled
+    return postType != PostType.TYPE_INFO || connectionLoggingEnabled
 }
 
 internal fun postFollowUp(postType: Int): PostFollowUp = when (postType) {
-    StorageDatabase.Companion.Post.TYPE_INCMG -> PostFollowUp.SEND_PENDING_MESSAGES
-    StorageDatabase.Companion.Post.TYPE_ERROR -> PostFollowUp.STOP_SERVICE
+    PostType.TYPE_INCMG -> PostFollowUp.SEND_PENDING_MESSAGES
+    PostType.TYPE_ERROR -> PostFollowUp.STOP_SERVICE
     else -> PostFollowUp.NONE
 }
 
-/**
- * Owns post-event persistence and follow-up dispatching.
- *
- * Ensures database insertion and log/position trimming run on a background
- * executor (postToBackground) instead of blocking the Android UI thread,
- * while sequencing service and UI lifecycle actions back to the main thread (postToMain).
- */
+internal data class ServicePost(
+    val type: Int,
+    val status: String?,
+    val message: String,
+    val afterCommit: () -> Unit = {},
+)
+
 internal class ServicePostCoordinator(
-    private val postToBackground: ((() -> Unit) -> Unit) = { task -> task() },
+    private val submit: (ServicePost) -> Unit,
+    private val statusText: (Int) -> String,
     private val postToMain: ((() -> Unit) -> Unit),
     private val connectionLoggingEnabled: () -> Boolean,
-    private val addPost: (postType: Int, statusId: Int?, message: String) -> Unit,
     private val sendPendingMessages: () -> Unit,
     private val stopService: () -> Unit,
 ) {
     fun post(postType: Int, statusId: Int, message: String) {
-        if (!shouldDispatchServicePost(postType, connectionLoggingEnabled())) {
-            return
-        }
-
-        postToBackground {
-            addPost(postType, statusId, message)
+        if (!shouldDispatchServicePost(postType, connectionLoggingEnabled())) return
+        submit(ServicePost(postType, statusText(statusId), message) {
             when (postFollowUp(postType)) {
                 PostFollowUp.SEND_PENDING_MESSAGES -> postToMain { sendPendingMessages() }
                 PostFollowUp.STOP_SERVICE -> postToMain { stopService() }
                 PostFollowUp.NONE -> Unit
             }
-        }
+        })
     }
 
-    fun postInfo(message: String) {
-        postToBackground {
-            addPost(StorageDatabase.Companion.Post.TYPE_INFO, null, message)
-        }
-    }
+    fun postInfo(message: String) = submit(ServicePost(PostType.TYPE_INFO, null, message))
 }

@@ -1,5 +1,6 @@
 package org.aprsdroid.app.ui.viewmodel
 
+import org.aprsdroid.app.model.PostType
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -10,7 +11,6 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import org.aprsdroid.app.StorageDatabase
 import org.aprsdroid.app.data.repository.LogSource
 import org.aprsdroid.app.model.LogPostItem
 import org.aprsdroid.app.service.AprsPacketEvent
@@ -43,14 +43,14 @@ class LogViewModelTest {
 
     private class FakeLogSource : LogSource {
         var queryCount = 0
-        var lastFilter: String? = null
+        var lastLimit: Int? = null
 
         val logs = mutableListOf(
             LogPostItem(
                 id = 1L,
                 ts = 1000L,
                 tss = "12:00:00",
-                type = StorageDatabase.Companion.Post.TYPE_POST,
+                type = PostType.TYPE_POST,
                 status = "OK",
                 message = "BG1ABC>APRS:=3954.12N/11624.34E-",
             ),
@@ -58,24 +58,22 @@ class LogViewModelTest {
                 id = 2L,
                 ts = 2000L,
                 tss = "12:01:00",
-                type = StorageDatabase.Companion.Post.TYPE_INCMG,
+                type = PostType.TYPE_INCMG,
                 status = "OK",
                 message = "BI1XYZ>APRS:>Hello world",
             ),
         )
 
-        override suspend fun getLogs(filter: String?): List<LogPostItem> {
+        override suspend fun getLogs(limit: Int?): List<LogPostItem> {
             queryCount++
-            lastFilter = filter
-            return if (filter != null) {
-                logs.filter { it.message.contains(filter, ignoreCase = true) }
+            lastLimit = limit
+            return if (limit != null) {
+                logs.take(limit)
             } else {
                 logs.toList()
             }
         }
     }
-
-
 
     @Test
     fun initialStateIsEmpty() {
@@ -98,20 +96,20 @@ class LogViewModelTest {
         val state = viewModel!!.uiState.value
         assertEquals(2, state.items.size)
         assertEquals(1, fakeSource.queryCount)
-        assertEquals(null, fakeSource.lastFilter)
+        assertEquals(null, fakeSource.lastLimit)
     }
 
     @Test
-    fun refreshWithFilterAppliesQueryFilter() = runTest(testScheduler) {
+    fun refreshWithLimitAppliesQueryLimit() = runTest(testScheduler) {
         val fakeSource = FakeLogSource()
         viewModel = LogViewModel(fakeSource, bus)
 
-        viewModel!!.refresh("BG1ABC")
+        viewModel!!.refresh(1)
         advanceUntilIdle()
 
         val state = viewModel!!.uiState.value
         assertEquals(1, state.items.size)
-        assertEquals("BG1ABC", fakeSource.lastFilter)
+        assertEquals(1, fakeSource.lastLimit)
         assertEquals(1L, state.items[0].id)
     }
 

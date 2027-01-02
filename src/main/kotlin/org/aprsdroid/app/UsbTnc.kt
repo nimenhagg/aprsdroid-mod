@@ -1,5 +1,6 @@
 package org.aprsdroid.app
 
+import org.aprsdroid.app.model.PostType
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -111,7 +112,7 @@ class UsbTnc(
     }
 
     fun log(s: String) {
-        service.postAddPost(StorageDatabase.Companion.Post.TYPE_INFO, R.string.post_info, s)
+        service.postAddPost(PostType.TYPE_INFO, R.string.post_info, s)
     }
 
     fun requestPermissions() {
@@ -162,7 +163,7 @@ class UsbTnc(
         var running = true
 
         fun log(s: String) {
-            service.postAddPost(StorageDatabase.Companion.Post.TYPE_INFO, R.string.post_info, s)
+            service.postAddPost(PostType.TYPE_INFO, R.string.post_info, s)
         }
 
         override fun run() {

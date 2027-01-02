@@ -54,21 +54,30 @@ Bluetooth SCO 8 kHz ───────────┘
 - Graywolf 构建校验 JNI 导出和 16 KiB ELF 对齐。发布流程校验单 ABI、APK 的 16 KiB ZIP 对齐和包内 `.so` 的 SHA-256。Graywolf 专项 CI 另生成与 pin 对应的源码归档。
 
 
-### 3.2 数据库高并发与高吞吐量报文架构（必须遵守）
+### 3.2 Room 数据库与报文处理
 
-在 APRS-IS 连接或高频信标通联下，短时间内可能涌入数万条报文。系统必须遵守以下并发与查询架构：
+#### 打开与恢复
 
-1. **SQLite WAL 读写高并发**：
-   - 数据库必须在 `StorageDatabase` 中开启 Write-Ahead Logging (`setWriteAheadLoggingEnabled(true)`)。
-   - 严禁退回 Rollback Journal 模式，确保后台报文持久化写入与前台 UI 并发读取完全解耦，杜绝 `waitForConnection` 互斥死锁导致的 ANR。
-2. **Schema 结构与索引（DB_VERSION 6）**：
-   - `posts` 报文表必须维护独立的 `call` (TEXT) 发送方呼号列，并在 `(call, timestamp DESC)` 及 `(timestamp DESC)` 上建立常驻索引。
-   - 严禁退回使用全表遍历与针对原始报文字符串的 `message LIKE ?` 模糊匹配。
-3. **协程节流与状态折叠 (`Channel.CONFLATED`)**：
-   - 台站详情页 (`StationActivity`) 与报文流刷新必须基于协程作用域调度，并通过 `Channel.CONFLATED` 进行并发查询节流。
-   - 严禁使用无界单线程池堆积无界任务队列。在高吞吐突发流量下，连续到达的事件必须被折叠，仅执行最近一次最新状态查询。
-4. **跨进程 IPC 限流保护**：
-   - 前台服务通知栏实时状态更新必须保持至少 1000ms 最小触发间隔节流，严禁每收一包即调用一次 `NotificationManager.notify()`。
+`DatabaseStore` 在进程内共享 `storage.db`。Room 3 使用 AndroidSQLiteDriver 和 WAL。UI、导入、前台服务和通知直达聊天共用一次异步打开。首个 DAO 读取在 IO 线程触发迁移。服务先进入前台，等读取成功再连接后端、启动定位和扫描发件箱。等待期间停止服务会取消启动。失败后关闭实例，UI 提示并允许重试。
+
+新安装由 Room 创建 v8。七条手写迁移都在 Room 的单个事务内执行，历史 SQL 和解析规则冻结在 `SchemaV8.kt` 和 `LegacyToV8.kt`。v1、v2 原轨迹全量保留，快照按时间和主键取最后一条，v2 单数消息表更名。v3～v6 兼容历史缺失的 flags，v1～v4 回填备注元数据，v1～v5 回填报文来源。v6、v7 保留已有来源。每批处理 500 个消息键，原始呼号、编号、状态、重试次数和历史空值继续保留。
+
+迁移预留有效页大小的三倍加 8 MiB 空间。核对源结构、行数、主键、字段、派生值、待发数量、索引、序列和 quick_check。遇到未知结构、空间不足或复制校验失败就退出，保留原库。进程中断由 SQLite 恢复，禁止手工清理 WAL、SHM 或强改版本。已提交的 v8 只能用兼容版本继续打开，结构修复需要新增迁移。
+
+#### 查询与写入
+
+- `posts.call` 使用 NOCASE，单列索引支持按台倒序取最近记录，另有 `(call, ts DESC)` 和 `(ts DESC)`。台站详情在一次读事务内查询精确呼号和 `call IS NULL` 的旧记录，后者匹配报文前缀、对象和 Item。合并后按主键降序截断。导出按原始前缀与类型 0、3、4 筛选，固定最大主键后每批读取 500 行。
+- `stations.call` 唯一且区分大小写，坐标和时间分别建索引。附近台站先按呼号和备注做字面匹配，再按距离排序和限制条数。轨迹与台站快照同时提交。定期清理两天前的报文和轨迹，手动清空日志还清理台站，两者均保留聊天。轨迹只建时间索引。
+- `messages.peer_key` 对呼号去除首尾空格、转大写并去掉末尾的 `-0`。会话按最后一条消息的主键倒序，聊天按主键正序。单独索引会话键和类型，另用 `(peer_key, type, msgid, ts)` 加速一小时内的带编号收信去重。去重与插入、Reply-ACK 编号分配与入队各用一个写事务。重复消息仍按原编号回 ACK。只对待发记录应用确认，扫描写回还要匹配原时间和重试次数。发射在事务外，进程中断仍可能造成协议层重发。
+- 服务用单消费者队列依序保存每个报文，积压时每次最多提交 64 条原始日志，提交后逐条解析并派发回调。退出时排空已接收的写入并取消无线电队列。仅 UI 查询用 `Channel.CONFLATED` 和 250 ms 合并窗口，前台状态通知限流至少 1000 ms。
+
+#### 可重复的验收
+
+CI 在 x86_64 调试模拟器上按 `RoomContract` 筛选测试并核对 XML，另用 `python3 .github/scripts/test_room_recovery.py` 在 WAL 未回写和迁移复制中强停专用调试包。仅在已安装调试 APK 及其测试 APK 的专用设备运行。压测使用随机库名，生成 10 万条消息、100 万条报文和 100 万个轨迹点，完成后清理该测试库。使用以下命令采集 RoomScale 指标。
+
+```bash
+adb shell am instrument -w -e class org.aprsdroid.app.RoomScaleTest -e roomScale true me.nimenhagg.aprsdroidic705mod.debug.test/androidx.test.runner.AndroidJUnitRunner
+```
 
 ## 4. UI、导航与动效设计规范（必须遵守）
 

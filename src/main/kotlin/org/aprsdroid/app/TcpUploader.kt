@@ -1,5 +1,6 @@
 package org.aprsdroid.app
 
+import org.aprsdroid.app.model.PostType
 import android.annotation.SuppressLint
 import android.content.Context
 import android.util.Log
@@ -83,7 +84,7 @@ class TcpUploader(val service: AprsService, prefs: PrefsWrapper) : AprsBackend(p
                         val c = ks.getCertificate(alias) as X509Certificate
                         c.checkValidity()
                         val dn = c.subjectX500Principal.toString().replace("OID.1.3.6.1.4.1.12348.1.1=", "CALLSIGN=")
-                        service.postAddPost(StorageDatabase.Companion.Post.TYPE_INFO, R.string.post_info, "Loaded key: $dn")
+                        service.postAddPost(PostType.TYPE_INFO, R.string.post_info, "Loaded key: $dn")
                     }
                 }
                 kmf.init(ks, KEYSTORE_PASS)
@@ -93,17 +94,17 @@ class TcpUploader(val service: AprsService, prefs: PrefsWrapper) : AprsBackend(p
                 val hostPortPair = AprsPacket.parseHostPort(hostport, 24580)
                 val host = hostPortPair.first
                 val port = hostPortPair.second
-                service.postAddPost(StorageDatabase.Companion.Post.TYPE_INFO, R.string.post_info, service.getString(R.string.post_connecting, host, port))
+                service.postAddPost(PostType.TYPE_INFO, R.string.post_info, service.getString(R.string.post_connecting, host, port))
 
                 val s = sc.socketFactory.createSocket(host, port) as SSLSocket
                 s.enabledCipherSuites = sc.socketFactory.defaultCipherSuites
                 s
             } catch (_: java.io.FileNotFoundException) {
-                service.postAddPost(StorageDatabase.Companion.Post.TYPE_INFO, R.string.post_info, service.getString(R.string.ssl_no_keyfile, prefs.getCallsign()))
+                service.postAddPost(PostType.TYPE_INFO, R.string.post_info, service.getString(R.string.ssl_no_keyfile, prefs.getCallsign()))
                 null
             } catch (e: Exception) {
                 e.printStackTrace()
-                service.postAddPost(StorageDatabase.Companion.Post.TYPE_INFO, R.string.post_info, e.toString())
+                service.postAddPost(PostType.TYPE_INFO, R.string.post_info, e.toString())
                 null
             }
         }
@@ -122,7 +123,7 @@ class TcpUploader(val service: AprsService, prefs: PrefsWrapper) : AprsBackend(p
                     val hostPortPair = AprsPacket.parseHostPort(hostport, 14580)
                     val host = hostPortPair.first
                     val port = hostPortPair.second
-                    service.postAddPost(StorageDatabase.Companion.Post.TYPE_INFO, R.string.post_info, service.getString(R.string.post_connecting, host, port))
+                    service.postAddPost(PostType.TYPE_INFO, R.string.post_info, service.getString(R.string.post_connecting, host, port))
 
                     if (!passcode_warned && prefs.getProto() == "aprsis" && prefs.getPasscode() == "-1") {
                         service.handler.post {
@@ -160,7 +161,7 @@ class TcpUploader(val service: AprsService, prefs: PrefsWrapper) : AprsBackend(p
                     if (need_reconnect) {
                         Log.d(TAG, "reconnecting in ${RECONNECT}s")
                         service.postAddPost(
-                            StorageDatabase.Companion.Post.TYPE_INFO, R.string.post_info,
+                            PostType.TYPE_INFO, R.string.post_info,
                             service.resources.getQuantityString(
                                 R.plurals.post_reconnect,
                                 RECONNECT,
@@ -180,7 +181,7 @@ class TcpUploader(val service: AprsService, prefs: PrefsWrapper) : AprsBackend(p
                         if (line.isNotEmpty() && line[0] != '#') {
                             service.postSubmit(line)
                         } else {
-                            service.postAddPost(StorageDatabase.Companion.Post.TYPE_INFO, R.string.post_info, line)
+                            service.postAddPost(PostType.TYPE_INFO, R.string.post_info, line)
                         }
                         line = tnc?.readPacket()
                     }
