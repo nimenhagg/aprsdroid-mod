@@ -1,5 +1,9 @@
 package org.aprsdroid.app
 
+import androidx.room3.useWriterConnection
+import kotlinx.coroutines.runBlocking
+import org.aprsdroid.app.data.local.DatabaseStore
+import org.aprsdroid.app.model.PostType
 import android.app.Activity
 import android.content.Intent
 import android.graphics.RectF
@@ -14,7 +18,7 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
-import org.aprsdroid.app.data.repository.StorageDatabasePacketPostRepository
+import org.aprsdroid.app.data.repository.RoomPacketPostRepository
 import org.aprsdroid.app.map.StationImage
 import org.aprsdroid.app.map.imageId
 import org.aprsdroid.app.service.PacketPersistenceCoordinator
@@ -52,10 +56,18 @@ class MapPacketInstrumentedTest {
             .putString("callsign", "N0CALL").putString("mapmode", "amap").commit()
 
         val call = "T${UUID.randomUUID().toString().take(5).uppercase()}-7"
-        val database = StorageDatabase.open(context)
+        val database = DatabaseStore.get(context)
+        fun removeRows(table: String) = runBlocking {
+            database.database().useWriterConnection { connection ->
+                connection.usePrepared("DELETE FROM $table WHERE call=?") {
+                    it.bindText(1, call)
+                    it.step()
+                }
+            }
+        }
         val parseFailure = AtomicReference<Exception>()
         val packets = PacketPersistenceCoordinator(
-            repository = StorageDatabasePacketPostRepository(database),
+            repository = RoomPacketPostRepository(database),
             callSsid = { "N0CALL" },
             onOwnDigipeat = { _, _ -> },
             onMessage = { _, _, _ -> },
@@ -117,7 +129,7 @@ class MapPacketInstrumentedTest {
             instrumentation.runOnMainSync { map.moveCamera(CameraUpdateFactory.newLatLngZoom(center, 13.0)) }
 
             fun receive(payload: String) {
-                packets.addPost(StorageDatabase.Companion.Post.TYPE_INCMG, "map test", "$call>APRS:$payload")
+                runBlocking { packets.addPost(PostType.TYPE_INCMG, "map test", "$call>APRS:$payload") }
                 parseFailure.getAndSet(null)?.let { throw AssertionError("Packet parse failed", it) }
             }
 
@@ -142,7 +154,7 @@ class MapPacketInstrumentedTest {
             val replacement = StationImage(call, "/-").imageId()
             await("replacement marker only") { renderedImages() == setOf(replacement) }
 
-            database.writableDatabase.delete("stations", "CALL = ?", arrayOf(call))
+            removeRows("stations")
             receive(">Trigger a refresh after the station is removed")
             await("removed marker") { renderedImages().isEmpty() }
         } finally {
@@ -151,9 +163,9 @@ class MapPacketInstrumentedTest {
                 activity.get()?.finish()
                 if (foregroundMap.get() !== activity.get()) foregroundMap.get()?.finish()
             }
-            database.writableDatabase.delete("posts", "CALL = ?", arrayOf(call))
-            database.writableDatabase.delete("positions", "CALL = ?", arrayOf(call))
-            database.writableDatabase.delete("stations", "CALL = ?", arrayOf(call))
+            removeRows("posts")
+            removeRows("positions")
+            removeRows("stations")
             val editor = preferences.edit()
             for (key in keys) {
                 when (val value = saved[key]) {

@@ -1,5 +1,6 @@
 package org.aprsdroid.app.ui.screen
 
+import org.aprsdroid.app.model.MessageType
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -63,7 +64,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.aprsdroid.app.R
-import org.aprsdroid.app.StorageDatabase
 import org.aprsdroid.app.model.MessageItem
 import org.aprsdroid.app.ui.component.ScreenScaffold
 
@@ -287,7 +287,7 @@ private fun MessageBubbleItem(
     targetCall: String,
     onLongClick: () -> Unit
 ) {
-    val isOutgoing = (item.type != StorageDatabase.Companion.Message.TYPE_INCOMING)
+    val isOutgoing = (item.type != MessageType.TYPE_INCOMING)
     val alignment = if (isOutgoing) Alignment.End else Alignment.Start
 
     val bubbleShape = if (isOutgoing) {
@@ -309,10 +309,10 @@ private fun MessageBubbleItem(
     }
 
     val (statusLabel, statusColor) = when (item.type) {
-        StorageDatabase.Companion.Message.TYPE_INCOMING -> {
+        MessageType.TYPE_INCOMING -> {
             stringResource(R.string.message_status_from, targetCall) to MaterialTheme.colorScheme.secondary
         }
-        StorageDatabase.Companion.Message.TYPE_OUT_NEW -> {
+        MessageType.TYPE_OUT_NEW -> {
             val label = when (item.retryCnt) {
                 0 -> stringResource(R.string.message_status_queued, 0, 7)
                 1 -> stringResource(R.string.message_status_waiting_ack, 1, 7)
@@ -320,19 +320,19 @@ private fun MessageBubbleItem(
             }
             label to MaterialTheme.colorScheme.tertiary
         }
-        StorageDatabase.Companion.Message.TYPE_OUT_ACKED -> {
+        MessageType.TYPE_OUT_ACKED -> {
             stringResource(R.string.message_status_acked) to MaterialTheme.colorScheme.primary
         }
-        StorageDatabase.Companion.Message.TYPE_OUT_REJECTED -> {
+        MessageType.TYPE_OUT_REJECTED -> {
             stringResource(R.string.message_status_rejected) to MaterialTheme.colorScheme.error
         }
-        StorageDatabase.Companion.Message.TYPE_OUT_UNSUPPORTED_TEXT -> {
+        MessageType.TYPE_OUT_UNSUPPORTED_TEXT -> {
             stringResource(R.string.message_status_unsupported_text) to MaterialTheme.colorScheme.error
         }
-        StorageDatabase.Companion.Message.TYPE_OUT_FAILED -> {
+        MessageType.TYPE_OUT_FAILED -> {
             stringResource(R.string.message_status_failed) to MaterialTheme.colorScheme.error
         }
-        StorageDatabase.Companion.Message.TYPE_OUT_ABORTED -> {
+        MessageType.TYPE_OUT_ABORTED -> {
             stringResource(R.string.message_status_aborted) to MaterialTheme.colorScheme.error
         }
         else -> {
@@ -401,7 +401,7 @@ private fun MessageItemActionDialog(
     onRestart: () -> Unit,
     onAbort: () -> Unit
 ) {
-    val isIncoming = (item.type == StorageDatabase.Companion.Message.TYPE_INCOMING)
+    val isIncoming = (item.type == MessageType.TYPE_INCOMING)
     val title = if (isIncoming) {
         stringResource(R.string.msg_from, targetCall)
     } else {
@@ -432,7 +432,7 @@ private fun MessageItemActionDialog(
                     ) {
                         Text(stringResource(R.string.msg_restart), modifier = Modifier.fillMaxWidth())
                     }
-                    if (item.type == StorageDatabase.Companion.Message.TYPE_OUT_NEW) {
+                    if (item.type == MessageType.TYPE_OUT_NEW) {
                         TextButton(
                             onClick = onAbort,
                             modifier = Modifier.fillMaxWidth()

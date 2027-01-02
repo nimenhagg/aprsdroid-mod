@@ -1,5 +1,6 @@
 package org.aprsdroid.app
 
+import org.aprsdroid.app.model.PostType
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -89,7 +90,7 @@ class BluetoothTnc(
         private fun log(id: Int, vararg args: Any) {
             postIfCurrent {
                 service.postAddPost(
-                    StorageDatabase.Companion.Post.TYPE_INFO, R.string.post_info, service.getString(id, *args),
+                    PostType.TYPE_INFO, R.string.post_info, service.getString(id, *args),
                 )
             }
         }

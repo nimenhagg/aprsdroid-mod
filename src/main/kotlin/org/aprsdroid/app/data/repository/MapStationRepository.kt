@@ -4,47 +4,27 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.aprsdroid.app.PrefsWrapper
 import org.aprsdroid.app.map.MapStation
-import org.aprsdroid.app.StorageDatabase
-import java.util.ArrayList
+import org.aprsdroid.app.data.local.DatabaseStore
 
 interface MapStationSource {
     suspend fun getStations(showObjects: Boolean, targetCall: String = ""): List<MapStation>
 }
 
 class MapStationRepository(
-    private val db: StorageDatabase,
+    private val db: DatabaseStore,
     private val prefs: PrefsWrapper
 ) : MapStationSource {
+    suspend fun rows(showObjects: Boolean, targetCall: String) =
+        db.database().stations().map(showObjects, System.currentTimeMillis() - prefs.getShowAge(), targetCall)
+
     override suspend fun getStations(showObjects: Boolean, targetCall: String): List<MapStation> = withContext(Dispatchers.IO) {
-        val ageTs = (System.currentTimeMillis() - prefs.getShowAge()).toString()
-        val filter = if (showObjects) {
-            "TS > ? OR CALL=?"
-        } else {
-            "(ORIGIN IS NULL AND TS > ?) OR CALL=?"
+        rows(showObjects, targetCall).mapNotNull { row ->
+            val call = row.call?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            MapStation(
+                call = call, symbol = row.symbol ?: "/$",
+                lat = (row.lat ?: 0) / 1_000_000.0, lon = (row.lon ?: 0) / 1_000_000.0,
+                comment = row.comment.orEmpty(),
+            )
         }
-        val cursor = db.getStations(filter, arrayOf(ageTs, targetCall), null)
-        val stations = ArrayList<MapStation>(cursor.count)
-        try {
-            if (cursor.moveToFirst()) {
-                while (!cursor.isAfterLast) {
-                    val call = cursor.getString(StorageDatabase.Companion.Station.COLUMN_MAP_CALL)
-                    if (!call.isNullOrEmpty()) {
-                        stations.add(
-                            MapStation(
-                                call = call,
-                                symbol = cursor.getString(StorageDatabase.Companion.Station.COLUMN_MAP_SYMBOL) ?: "/$",
-                                lat = cursor.getInt(StorageDatabase.Companion.Station.COLUMN_MAP_LAT) / 1_000_000.0,
-                                lon = cursor.getInt(StorageDatabase.Companion.Station.COLUMN_MAP_LON) / 1_000_000.0,
-                                comment = cursor.getString(StorageDatabase.Companion.Station.COLUMN_MAP_COMMENT) ?: ""
-                            )
-                        )
-                    }
-                    cursor.moveToNext()
-                }
-            }
-        } finally {
-            cursor.close()
-        }
-        stations
     }
 }

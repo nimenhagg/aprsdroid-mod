@@ -1,15 +1,12 @@
 package org.aprsdroid.app
 
+import org.aprsdroid.app.data.local.DatabaseStore
 import org.aprsdroid.app.service.ServiceEventBus
-
 import android.annotation.SuppressLint
-import android.content.Context
-import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.setContent
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
@@ -30,7 +27,7 @@ class MessageActivity : StationHelper() {
         const val TAG = "APRSdroid.Message"
     }
 
-    private val storage: StorageDatabase by lazy { StorageDatabase.open(this) }
+    private val storage: DatabaseStore by lazy { DatabaseStore.get(this) }
     private val repository: MessageRepository by lazy { MessageRepository(storage) }
     private val viewModel: MessageChatViewModel by lazy {
         ViewModelProvider(
@@ -46,6 +43,7 @@ class MessageActivity : StationHelper() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        watchStorage(storage)
 
         val target = targetcall ?: ""
 
@@ -74,7 +72,7 @@ class MessageActivity : StationHelper() {
                         viewModel.deleteAll(target)
                     },
                     onExportLogs = {
-                        LogExporter(this, storage, "call = '$target'") {}.execute()
+                        LogExporter(this, storage, target) {}.execute()
                     }
                 )
             }
@@ -102,35 +100,14 @@ class MessageActivity : StationHelper() {
         }
     }
 
-    override fun onPause() {
-        super.onPause()
-    }
-
     private fun showTargetStation(call: String) {
         if (call.isBlank()) return
-
-        var myLat = 0
-        var myLon = 0
-        val position = storage.getStaPosition(mycall)
-        try {
-            if (position.count > 0 && position.moveToFirst()) {
-                val latIndex = position.getColumnIndex(StorageDatabase.Companion.Station.LAT)
-                val lonIndex = position.getColumnIndex(StorageDatabase.Companion.Station.LON)
-                if (latIndex >= 0 && lonIndex >= 0) {
-                    myLat = position.getInt(latIndex)
-                    myLon = position.getInt(lonIndex)
-                }
-            }
-        } finally {
-            position.close()
-        }
 
         StationBottomSheetHelper.show(
             context = this,
             call = call,
-            db = storage,
-            myLat = myLat,
-            myLon = myLon,
+            repository = org.aprsdroid.app.data.repository.StationRepository(storage),
+            myCall = mycall,
             showMessageAction = false
         )
     }
@@ -141,7 +118,7 @@ class MessageActivity : StationHelper() {
         Log.d(TAG, "sending $msg")
 
         lifecycleScope.launch(Dispatchers.IO) {
-            storage.enqueueMessage(target, msg)
+            repository.enqueue(target, msg)
             // Once persisted, wake the outbox before a lifecycle cancellation can skip the main-thread hop.
             sendMessageBroadcast(target, msg)
             ServiceEventBus.invalidateConversation(target)

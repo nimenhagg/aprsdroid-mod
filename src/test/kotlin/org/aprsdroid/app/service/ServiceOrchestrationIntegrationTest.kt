@@ -1,6 +1,6 @@
 package org.aprsdroid.app.service
 
-import org.aprsdroid.app.StorageDatabase
+import org.aprsdroid.app.model.PostType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,20 +33,19 @@ class ServiceOrchestrationIntegrationTest {
         )
 
         val postCoordinator = ServicePostCoordinator(
-            postToBackground = { task ->
+            statusText = Int::toString,
+            submit = { post ->
                 events += "queue"
-                task()
+                events += "add:${post.type}:${post.status}:${post.message}"
+                post.afterCommit()
             },
             postToMain = { task -> task() },
             connectionLoggingEnabled = { true },
-            addPost = { type, statusId, message ->
-                events += "add:$type:$statusId:$message"
-            },
             sendPendingMessages = { events += "pending" },
             stopService = { events += "stop-request" },
         )
 
-        postCoordinator.post(StorageDatabase.Companion.Post.TYPE_ERROR, 30, "error")
+        postCoordinator.post(PostType.TYPE_ERROR, 30, "error")
 
         assertEquals(
             listOf(
@@ -87,20 +86,19 @@ class ServiceOrchestrationIntegrationTest {
         )
 
         val postCoordinator = ServicePostCoordinator(
-            postToBackground = { task ->
+            statusText = Int::toString,
+            submit = { post ->
                 events += "queue"
-                task()
+                events += "add:${post.type}:${post.status}:${post.message}"
+                post.afterCommit()
             },
             postToMain = { task -> task() },
             connectionLoggingEnabled = { true },
-            addPost = { type, statusId, message ->
-                events += "add:$type:$statusId:$message"
-            },
             sendPendingMessages = { events += "pending" },
             stopService = { events += "stop-request" },
         )
 
-        postCoordinator.post(StorageDatabase.Companion.Post.TYPE_INCMG, 20, "rx")
+        postCoordinator.post(PostType.TYPE_INCMG, 20, "rx")
 
         assertEquals(
             listOf(

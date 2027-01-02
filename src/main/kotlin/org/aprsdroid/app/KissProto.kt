@@ -1,5 +1,6 @@
 package org.aprsdroid.app
 
+import org.aprsdroid.app.model.PostType
 import android.util.Log
 import net.ab0oo.aprs.parser.APRSPacket
 import net.ab0oo.aprs.parser.Parser
@@ -24,7 +25,7 @@ class KissProto(val service: AprsService, isStream: InputStream, osStream: Outpu
         val initdelay = service.prefs.getStringInt("kiss.delay", 300)
         if (!initstring.isNullOrEmpty()) {
             for (line in initstring.split("\n")) {
-                service.postAddPost(StorageDatabase.Companion.Post.TYPE_TX, R.string.p_tnc_init, line)
+                service.postAddPost(PostType.TYPE_TX, R.string.p_tnc_init, line)
                 osStream.write(line.toByteArray())
                 osStream.write('\r'.code)
                 osStream.write('\n'.code)

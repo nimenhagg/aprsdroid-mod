@@ -1,7 +1,8 @@
 package org.aprsdroid.app
 
+import org.aprsdroid.app.data.local.DatabaseStore
+import org.aprsdroid.app.model.PostType
 import org.aprsdroid.app.service.ServiceEventBus
-
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -33,7 +34,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -56,7 +56,6 @@ import org.aprsdroid.app.ui.screen.ConversationsScreen
 import org.aprsdroid.app.ui.screen.EmbeddedMapScreen
 import org.aprsdroid.app.ui.screen.EmbeddedMapUiState
 import org.aprsdroid.app.ui.screen.EmbeddedMapIntent
-import org.aprsdroid.app.ui.screen.OfflineMapDownloadArea
 import org.aprsdroid.app.map.OnlineTileSources
 import androidx.core.net.toUri
 import org.aprsdroid.app.ui.screen.HubStationScreen
@@ -83,7 +82,7 @@ class HubActivity : ComposeHostActivity() {
             }
     }
 
-    private val storage: StorageDatabase by lazy { StorageDatabase.open(this) }
+    private val storage: DatabaseStore by lazy { DatabaseStore.get(this) }
     private val stationRepository: StationRepository by lazy { StationRepository(storage) }
     private val messageRepository: MessageRepository by lazy { MessageRepository(storage) }
     private val logRepository: LogRepository by lazy { LogRepository(storage) }
@@ -132,6 +131,7 @@ class HubActivity : ComposeHostActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        watchStorage(storage)
         consumeNavigationIntent(intent)
         if (prefs.isAutoCheckUpdatesEnabled()) {
             GitHubUpdateChecker.checkAutomatically(BuildConfig.VERSION_NAME) { update ->
@@ -340,7 +340,7 @@ class HubActivity : ComposeHostActivity() {
                             },
                             onToggleTracking = { toggleTracking() },
                             onItemClick = { item ->
-                                if (item.type == StorageDatabase.Companion.Post.TYPE_POST || item.type == StorageDatabase.Companion.Post.TYPE_INCMG) {
+                                if (item.type == PostType.TYPE_POST || item.type == PostType.TYPE_INCMG) {
                                     val call = item.message.split(">")[0]
                                     if (call.isNotBlank()) openDetails(call)
                                 }
@@ -514,25 +514,11 @@ class HubActivity : ComposeHostActivity() {
         showMessageAction: Boolean = true,
         onSendMessageRequested: ((String) -> Unit)? = null
     ) {
-        var myLat = 0
-        var myLon = 0
-        val position = storage.getStaPosition(prefs.getCallSsid())
-        try {
-            if (position.count > 0 && position.moveToFirst()) {
-                val latIndex = position.getColumnIndex(StorageDatabase.Companion.Station.LAT)
-                val lonIndex = position.getColumnIndex(StorageDatabase.Companion.Station.LON)
-                if (latIndex >= 0) myLat = position.getInt(latIndex)
-                if (lonIndex >= 0) myLon = position.getInt(lonIndex)
-            }
-        } finally {
-            position.close()
-        }
         StationBottomSheetHelper.show(
             context = this,
             call = call,
-            db = storage,
-            myLat = myLat,
-            myLon = myLon,
+            repository = stationRepository,
+            myCall = prefs.getCallSsid(),
             showMessageAction = showMessageAction,
             onSendMessageRequested = onSendMessageRequested
         )
@@ -570,7 +556,6 @@ class HubActivity : ComposeHostActivity() {
         super.onPause()
     }
 }
-
 
 internal enum class HubRefreshTarget {
     STATIONS,

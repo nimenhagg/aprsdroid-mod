@@ -118,7 +118,7 @@ class ServiceNotifier {
         }
     }
 
-    fun newMessageNotification(ctx: Service, call: String, message: String): Notification {
+    internal fun messageIntents(ctx: Context, call: String): Array<Intent> {
         val hubIntent = Intent(ctx, HubActivity::class.java).apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -130,10 +130,14 @@ class ServiceNotifier {
         val messageIntent = Intent(ctx, MessageActivity::class.java).apply {
             data = call.toUri()
         }
+        return arrayOf(hubIntent, messageIntent)
+    }
+
+    fun newMessageNotification(ctx: Service, call: String, message: String): Notification {
         val contentIntent = PendingIntent.getActivities(
             ctx,
             getCallNumber(call),
-            arrayOf(hubIntent, messageIntent),
+            messageIntents(ctx, call),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 

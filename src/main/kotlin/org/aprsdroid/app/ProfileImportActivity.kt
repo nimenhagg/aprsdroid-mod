@@ -1,5 +1,10 @@
 package org.aprsdroid.app
 
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import org.aprsdroid.app.data.repository.RoomPacketPostRepository
+import org.aprsdroid.app.data.local.DatabaseStore
+import org.aprsdroid.app.model.PostType
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -22,7 +27,7 @@ import org.json.JSONObject
 
 class ProfileImportActivity : ComponentActivity() {
     private val TAG = "APRSdroid.ProfileImport"
-    private val db: StorageDatabase by lazy { StorageDatabase.open(this) }
+    private val db: DatabaseStore by lazy { DatabaseStore.get(this) }
     private val importExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "profile-import").apply { isDaemon = true }
     }
@@ -30,6 +35,7 @@ class ProfileImportActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        watchStorage(db)
         Log.d(TAG, "created: $intent")
 
         setContent {
@@ -47,7 +53,7 @@ class ProfileImportActivity : ComponentActivity() {
                             TextButton(
                                 onClick = {
                                     confirmationProfile.value = null
-                                    applyConfig(profile)
+                                    lifecycleScope.launch { applyConfig(profile) }
                                 },
                             ) {
                                 Text(stringResource(android.R.string.ok))
@@ -74,7 +80,7 @@ class ProfileImportActivity : ComponentActivity() {
     private fun loadConfigForConfirmation() {
         val dataUri = intent.data
         if (dataUri == null) {
-            showImportError(IllegalArgumentException("Missing data URI"))
+            lifecycleScope.launch { showImportError(IllegalArgumentException("Missing data URI")) }
             return
         }
 
@@ -84,7 +90,7 @@ class ProfileImportActivity : ComponentActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 result.fold(
                     onSuccess = ::showImportConfirmation,
-                    onFailure = ::showImportError,
+                    onFailure = { lifecycleScope.launch { showImportError(it) } },
                 )
             }
         }
@@ -190,7 +196,8 @@ class ProfileImportActivity : ComponentActivity() {
         confirmationProfile.value = profile
     }
 
-    private fun applyConfig(profile: ParsedProfile) {
+    private suspend fun applyConfig(profile: ParsedProfile) {
+        db.database()
         try {
             val preferences = PrefsWrapper.defaultSharedPreferences(this)
             preferences.edit {
@@ -213,9 +220,9 @@ class ProfileImportActivity : ComponentActivity() {
 
             val msg = getString(R.string.profile_import_done, profile.dataUri.path)
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-            db.addPost(
+            RoomPacketPostRepository(db).addPost(
                 System.currentTimeMillis(),
-                StorageDatabase.Companion.Post.TYPE_INFO,
+                PostType.TYPE_INFO,
                 getString(R.string.profile_import_activity),
                 msg,
             )
@@ -230,12 +237,12 @@ class ProfileImportActivity : ComponentActivity() {
         }
     }
 
-    private fun showImportError(error: Throwable) {
+    private suspend fun showImportError(error: Throwable) {
         val errmsg = getString(R.string.profile_import_error, error.message)
         Toast.makeText(this, errmsg, Toast.LENGTH_LONG).show()
-        db.addPost(
+        RoomPacketPostRepository(db).addPost(
             System.currentTimeMillis(),
-            StorageDatabase.Companion.Post.TYPE_ERROR,
+            PostType.TYPE_ERROR,
             getString(R.string.profile_import_activity),
             errmsg,
         )

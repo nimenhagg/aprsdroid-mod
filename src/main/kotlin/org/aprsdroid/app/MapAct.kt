@@ -19,7 +19,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import org.aprsdroid.app.ic705.diagnostic.Ic705RxDiagnosticActivity
 import org.aprsdroid.app.map.OnlineTileSources
 import org.aprsdroid.app.map.StationFeature
 import org.aprsdroid.app.map.MapLibreStationCache
@@ -68,6 +67,7 @@ class MapAct : MapLoaderBase(ServiceEventBus) {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        watchStorage(db)
 
         mapview = MapView(this).apply {
             onCreate(savedInstanceState)
@@ -365,24 +365,11 @@ class MapAct : MapLoaderBase(ServiceEventBus) {
     }
 
     private fun showStationDetails(call: String) {
-        var myLat = 0
-        var myLon = 0
-        val position = db.getStaPosition(prefs.getCallSsid())
-        if (position.count > 0 && position.moveToFirst()) {
-            val latIndex = position.getColumnIndex(StorageDatabase.Companion.Station.LAT)
-            val lonIndex = position.getColumnIndex(StorageDatabase.Companion.Station.LON)
-            if (latIndex >= 0 && lonIndex >= 0) {
-                myLat = position.getInt(latIndex)
-                myLon = position.getInt(lonIndex)
-            }
-        }
-        position.close()
         org.aprsdroid.app.ui.component.StationBottomSheetHelper.show(
             context = this,
             call = call,
-            db = db,
-            myLat = myLat,
-            myLon = myLon,
+            repository = stationRepository,
+            myCall = prefs.getCallSsid(),
             onSendMessageRequested = { target ->
                 startActivity(Intent(this, MessageActivity::class.java).putExtra("call", target))
             }
@@ -390,37 +377,21 @@ class MapAct : MapLoaderBase(ServiceEventBus) {
     }
 
     private fun moveToMyLocation() {
-        val position = db.getStaPosition(prefs.getCallSsid())
-        if (position.count > 0 && position.moveToFirst()) {
-            val latIndex = position.getColumnIndex(StorageDatabase.Companion.Station.LAT)
-            val lonIndex = position.getColumnIndex(StorageDatabase.Companion.Station.LON)
-            if (latIndex >= 0 && lonIndex >= 0) {
-                val latitude = position.getInt(latIndex) / 1_000_000.0
-                val longitude = position.getInt(lonIndex) / 1_000_000.0
-                map?.animateCamera(CameraUpdateFactory.newLatLng(LatLng(latitude, longitude)))
-            }
+        lifecycleScope.launch {
+            val own = stationRepository.location(prefs.getCallSsid()) ?: return@launch
+            val position = LatLng(own.lat / 1_000_000.0, own.lon / 1_000_000.0)
+            map?.animateCamera(CameraUpdateFactory.newLatLng(position))
         }
-        position.close()
     }
 
-    private fun loadInitialMapPosition() {
+    private fun loadInitialMapPosition() = lifecycleScope.launch {
         var latitude = prefs.prefs.getFloat("map_lat", 0f)
         var longitude = prefs.prefs.getFloat("map_lon", 0f)
         val zoom = prefs.prefs.getFloat("map_zoom", 12f)
         if (latitude == 0f && longitude == 0f) {
-            try {
-                val latest = db.getStations(null, null, "1", "TS DESC")
-                if (latest.moveToFirst()) {
-                    val latIdx = latest.getColumnIndex(StorageDatabase.Companion.Station.LAT)
-                    val lonIdx = latest.getColumnIndex(StorageDatabase.Companion.Station.LON)
-                    if (latIdx >= 0 && lonIdx >= 0) {
-                        latitude = latest.getInt(latIdx) / 1_000_000f
-                        longitude = latest.getInt(lonIdx) / 1_000_000f
-                    }
-                }
-                latest.close()
-            } catch (e: Exception) {
-                Log.e(TAG, "Error loading initial map position: $e", e)
+            stationRepository.latest()?.let {
+                latitude = it.lat / 1_000_000f
+                longitude = it.lon / 1_000_000f
             }
             if (latitude == 0f && longitude == 0f) {
                 latitude = 39.9042f

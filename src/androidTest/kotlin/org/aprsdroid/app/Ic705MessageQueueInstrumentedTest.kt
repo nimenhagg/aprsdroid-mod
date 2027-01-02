@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package org.aprsdroid.app
 
-import android.content.ContentValues
+import kotlinx.coroutines.runBlocking
+import org.aprsdroid.app.data.repository.MessageRepository
+import org.aprsdroid.app.data.local.DatabaseStore
+import org.aprsdroid.app.model.MessageType
 import android.content.Intent
 import android.os.SystemClock
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
-import org.aprsdroid.app.StorageDatabase.Companion.Message
 import org.aprsdroid.app.model.MessageItem
 import org.aprsdroid.app.service.ServiceEventBus
 import org.aprsdroid.app.ui.viewmodel.MessageChatViewModel
@@ -19,7 +21,8 @@ import org.junit.Test
 class Ic705MessageQueueInstrumentedTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
-    private val db by lazy { StorageDatabase.open(context) }
+    private val store by lazy { DatabaseStore.get(context) }
+    private val db by lazy { MessageRepository(store) }
     private var chatActivity: MessageActivity? = null
     private val prefix = "probe${SystemClock.elapsedRealtime()}"
     private lateinit var radio: Loopback705
@@ -35,7 +38,7 @@ class Ic705MessageQueueInstrumentedTest {
         }
     }
 
-    private fun messages() = MessageItem.fromCursor(db.getMessages("N0TEST")).filter { it.text.startsWith(prefix) }
+    private fun messages() = runBlocking { db.getMessages("N0TEST") }.filter { it.text.startsWith(prefix) }
 
     private fun openChat(text: String? = null): MessageChatViewModel {
         val intent = Intent(context, MessageActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -63,25 +66,29 @@ class Ic705MessageQueueInstrumentedTest {
 
     private fun acknowledge(model: MessageChatViewModel, row: MessageItem) {
         await("chat waiting for ACK") {
-            model.uiState.value.messages.any { it.id == row.id && it.retryCnt == row.retryCnt && it.type == Message.TYPE_OUT_NEW }
+            model.uiState.value.messages.any { it.id == row.id && it.retryCnt == row.retryCnt && it.type == MessageType.TYPE_OUT_NEW }
         }
         radio.acknowledge(checkNotNull(row.msgId))
         await("ack in database and chat") {
-            messages().any { it.id == row.id && it.type == Message.TYPE_OUT_ACKED } &&
-                model.uiState.value.messages.any { it.id == row.id && it.type == Message.TYPE_OUT_ACKED }
+            messages().any { it.id == row.id && it.type == MessageType.TYPE_OUT_ACKED } &&
+                model.uiState.value.messages.any { it.id == row.id && it.type == MessageType.TYPE_OUT_ACKED }
         }
     }
 
     @Test
     fun storedMessageSendsOnFirstConnection() = withRadio(beforeStart = {
-        db.enqueueMessage("N0TEST", "${prefix}stored")
+        runBlocking { db.enqueue("N0TEST", "${prefix}stored") }
     }) {
         // Wait for the actual frame before opening the chat: no interaction should be necessary.
         val row = transmitted("stored")
         acknowledge(openChat(), row)
-        val staleUpdate = ContentValues().apply { put(Message.TYPE, Message.TYPE_OUT_ABORTED) }
-        assertEquals(0, db.updatePendingMessage(row.id, row.ts, row.retryCnt, staleUpdate))
-        assertEquals(Message.TYPE_OUT_ACKED, messages().single().type)
+        val changed = runBlocking {
+            store.database().messages().advance(
+                row.id, row.ts, row.retryCnt, MessageType.TYPE_OUT_ABORTED, row.ts, row.retryCnt,
+            )
+        }
+        assertEquals(0, changed)
+        assertEquals(MessageType.TYPE_OUT_ACKED, messages().single().type)
     }
 
     @Test
@@ -93,7 +100,7 @@ class Ic705MessageQueueInstrumentedTest {
         val second = transmitted("second")
         assertTrue(first.msgId != second.msgId)
         acknowledge(chat, first)
-        assertEquals(Message.TYPE_OUT_NEW, messages().single { it.id == second.id }.type)
+        assertEquals(MessageType.TYPE_OUT_NEW, messages().single { it.id == second.id }.type)
         acknowledge(chat, second)
     }
 
@@ -112,7 +119,7 @@ class Ic705MessageQueueInstrumentedTest {
     fun unsupportedTextDoesNotCountAsSent() = withRadio {
         val chat = openChat("中文")
         await("local error") {
-            chat.uiState.value.messages.any { it.text == "${prefix}中文" && it.type == Message.TYPE_OUT_UNSUPPORTED_TEXT }
+            chat.uiState.value.messages.any { it.text == "${prefix}中文" && it.type == MessageType.TYPE_OUT_UNSUPPORTED_TEXT }
         }
         assertEquals(0, messages().single().retryCnt)
         assertTrue(radio.ptt.isEmpty())
@@ -131,7 +138,7 @@ class Ic705MessageQueueInstrumentedTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("simulated705") == "true")
         check(context.packageName.endsWith(".maintenance"))
         check(!AprsService.running)
-        check(db.getPendingMessages(7).use { it.count == 0 }) { "Use an isolated empty outbox" }
+        check(runBlocking { db.pending(7).isEmpty() }) { "Use an isolated empty outbox" }
         val prefs = PrefsWrapper(context).prefs
         val settings = mapOf(
             "callsign" to "N0CALL", "ssid" to "10", "proto" to "ic705", "loc_source" to "manual",
@@ -166,7 +173,7 @@ class Ic705MessageQueueInstrumentedTest {
                 instrumentation.runOnMainSync { chatActivity?.finishAndRemoveTask() }
                 try {
                     await("service stopped") { !AprsService.running }
-                    messages().forEach { db.deleteMessage(it.id) }
+                    messages().forEach { runBlocking { db.deleteMessage(it.id) } }
                 } finally {
                     configure(original)
                 }

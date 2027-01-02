@@ -1,6 +1,6 @@
 package org.aprsdroid.app.ui.viewmodel
 
-import android.content.ContentValues
+import org.aprsdroid.app.model.MessageType
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -12,7 +12,6 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import org.aprsdroid.app.StorageDatabase
 import org.aprsdroid.app.data.repository.MessageSource
 import org.aprsdroid.app.model.ConversationItem
 import org.aprsdroid.app.model.MessageItem
@@ -20,7 +19,6 @@ import org.aprsdroid.app.service.AprsMessageEvent
 import org.aprsdroid.app.service.ServiceEventBus
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -50,7 +48,6 @@ class MessageChatViewModelTest {
         var deletedCall: String? = null
         var clearedAll: Boolean = false
         var updatedId: Long? = null
-        var updatedValues: ContentValues? = null
         var updatedType: Int? = null
 
         var afterRead: suspend () -> Unit = {}
@@ -59,7 +56,7 @@ class MessageChatViewModelTest {
             MessageItem(
                 id = 1L,
                 call = "BG1ABC",
-                type = StorageDatabase.Companion.Message.TYPE_INCOMING,
+                type = MessageType.TYPE_INCOMING,
                 text = "Hello 705",
                 ts = 1000L,
                 tss = "12:00",
@@ -92,15 +89,15 @@ class MessageChatViewModelTest {
             messages.clear()
         }
 
-        override suspend fun updateMessage(id: Long, values: ContentValues): Int {
+        override suspend fun retry(id: Long): Int {
             updatedId = id
-            updatedValues = values
+            updatedType = MessageType.TYPE_OUT_NEW
             return 1
         }
 
-        override suspend fun updateMessageType(id: Long, type: Int): Int {
+        override suspend fun cancel(id: Long): Int {
             updatedId = id
-            updatedType = type
+            updatedType = MessageType.TYPE_OUT_ABORTED
             return 1
         }
     }
@@ -160,7 +157,7 @@ class MessageChatViewModelTest {
 
         assertTrue(callbackCalled)
         assertEquals(1L, fakeSource.updatedId)
-        assertNotNull(fakeSource.updatedValues)
+        assertEquals(MessageType.TYPE_OUT_NEW, fakeSource.updatedType)
     }
 
     @Test
@@ -177,7 +174,7 @@ class MessageChatViewModelTest {
 
         assertTrue(callbackCalled)
         assertEquals(1L, fakeSource.updatedId)
-        assertEquals(StorageDatabase.Companion.Message.TYPE_OUT_ABORTED, fakeSource.updatedType)
+        assertEquals(MessageType.TYPE_OUT_ABORTED, fakeSource.updatedType)
     }
 
     @Test

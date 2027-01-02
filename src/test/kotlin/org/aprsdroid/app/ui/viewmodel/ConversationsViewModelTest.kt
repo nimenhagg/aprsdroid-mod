@@ -1,6 +1,5 @@
 package org.aprsdroid.app.ui.viewmodel
 
-import android.content.ContentValues
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -11,7 +10,6 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import org.aprsdroid.app.StorageDatabase
 import org.aprsdroid.app.data.repository.MessageSource
 import org.aprsdroid.app.model.ConversationItem
 import org.aprsdroid.app.model.MessageItem
@@ -80,8 +78,8 @@ class ConversationsViewModelTest {
             conversations.clear()
         }
 
-        override suspend fun updateMessage(id: Long, values: ContentValues): Int = 1
-        override suspend fun updateMessageType(id: Long, type: Int): Int = 1
+        override suspend fun retry(id: Long): Int = 1
+        override suspend fun cancel(id: Long): Int = 1
     }
 
     @Test

@@ -1,5 +1,7 @@
 package org.aprsdroid.app
 
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
@@ -19,7 +21,6 @@ import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.MarkerOptions
-import org.aprsdroid.app.ic705.diagnostic.Ic705RxDiagnosticActivity
 import org.aprsdroid.app.ui.component.AboutDialogContent
 import org.aprsdroid.app.ui.navigation.MainRoutes
 import org.aprsdroid.app.ui.screen.MapScreen
@@ -33,7 +34,6 @@ class GoogleMapAct : MapLoaderBase(ServiceEventBus),
     GoogleMap.OnCameraMoveListener {
 
     private lateinit var mapview: MapView
-    private val storage: StorageDatabase by lazy { StorageDatabase.open(this) }
     var map: GoogleMap? = null
     val icons = mutableMapOf<String, BitmapDescriptor>()
     var visible_callsigns = true
@@ -42,6 +42,7 @@ class GoogleMapAct : MapLoaderBase(ServiceEventBus),
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        watchStorage(db)
 
         mapview = MapView(this).apply {
             onCreate(savedInstanceState)
@@ -90,17 +91,11 @@ class GoogleMapAct : MapLoaderBase(ServiceEventBus),
                     },
                     onMyLocationClick = {
                         val mycall = prefs.getCallSsid()
-                        val pos = storage.getStaPosition(mycall)
-                        if (pos.count > 0 && pos.moveToFirst()) {
-                            val latIdx = pos.getColumnIndex(StorageDatabase.Companion.Station.LAT)
-                            val lonIdx = pos.getColumnIndex(StorageDatabase.Companion.Station.LON)
-                            if (latIdx >= 0 && lonIdx >= 0) {
-                                val lat = pos.getInt(latIdx) / 1000000.0
-                                val lon = pos.getInt(lonIdx) / 1000000.0
-                                map?.animateCamera(CameraUpdateFactory.newLatLng(LatLng(lat, lon)))
-                            }
+                        lifecycleScope.launch {
+                            val own = stationRepository.location(mycall) ?: return@launch
+                            val position = LatLng(own.lat / 1_000_000.0, own.lon / 1_000_000.0)
+                            map?.animateCamera(CameraUpdateFactory.newLatLng(position))
                         }
-                        pos.close()
                     },
                     onZoomIn = { changeZoom(1) },
                     onZoomOut = { changeZoom(-1) },
@@ -117,7 +112,7 @@ class GoogleMapAct : MapLoaderBase(ServiceEventBus),
                     },
                     onClearLogs = {
                         onStartLoading()
-                        StorageCleaner(this, storage) { onStopLoading() }.execute()
+                        StorageCleaner(this, db) { onStopLoading() }.execute()
                     },
                     onOpenAbout = {
                         showAboutDialog.value = true
@@ -250,24 +245,11 @@ class GoogleMapAct : MapLoaderBase(ServiceEventBus),
         val call = marker.tag as? String ?: marker.title
         if (!call.isNullOrEmpty()) {
             val mycall = prefs.getCallSsid()
-            var myLat = 0
-            var myLon = 0
-            val pos = storage.getStaPosition(mycall)
-            if (pos.count > 0 && pos.moveToFirst()) {
-                val latIdx = pos.getColumnIndex(StorageDatabase.Companion.Station.LAT)
-                val lonIdx = pos.getColumnIndex(StorageDatabase.Companion.Station.LON)
-                if (latIdx >= 0 && lonIdx >= 0) {
-                    myLat = pos.getInt(latIdx)
-                    myLon = pos.getInt(lonIdx)
-                }
-            }
-            pos.close()
             org.aprsdroid.app.ui.component.StationBottomSheetHelper.show(
                 context = this,
                 call = call,
-                db = storage,
-                myLat = myLat,
-                myLon = myLon,
+                repository = stationRepository,
+                myCall = mycall,
                 onSendMessageRequested = { target ->
                     startActivity(Intent(this, MessageActivity::class.java).putExtra("call", target))
                 }

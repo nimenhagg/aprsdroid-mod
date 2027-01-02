@@ -1,6 +1,6 @@
 package org.aprsdroid.app.service
 
-import org.aprsdroid.app.StorageDatabase
+import org.aprsdroid.app.model.PostType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -13,7 +13,7 @@ class ServicePostCoordinatorTest {
         val events = mutableListOf<String>()
         val coordinator = coordinator(events, loggingEnabled = false)
 
-        coordinator.post(StorageDatabase.Companion.Post.TYPE_INFO, 10, "info")
+        coordinator.post(PostType.TYPE_INFO, 10, "info")
 
         assertTrue(events.isEmpty())
     }
@@ -22,13 +22,13 @@ class ServicePostCoordinatorTest {
     fun infoPostIsQueuedWhenConnectionLoggingIsEnabled() {
         assertFalse(
             shouldDispatchServicePost(
-                StorageDatabase.Companion.Post.TYPE_INFO,
+                PostType.TYPE_INFO,
                 connectionLoggingEnabled = false,
             )
         )
         assertTrue(
             shouldDispatchServicePost(
-                StorageDatabase.Companion.Post.TYPE_INFO,
+                PostType.TYPE_INFO,
                 connectionLoggingEnabled = true,
             )
         )
@@ -40,17 +40,18 @@ class ServicePostCoordinatorTest {
         var loggingEnabled = true
         var queuedTask: (() -> Unit)? = null
         val coordinator = ServicePostCoordinator(
-            postToBackground = { task -> queuedTask = task },
+            statusText = Int::toString,
+            submit = { post -> queuedTask = {
+                events += "add:${post.type}:${post.status}:${post.message}"
+                post.afterCommit()
+            } },
             postToMain = { task -> task() },
             connectionLoggingEnabled = { loggingEnabled },
-            addPost = { type, statusId, message ->
-                events += "add:$type:$statusId:$message"
-            },
             sendPendingMessages = { events += "pending" },
             stopService = { events += "stop" },
         )
 
-        coordinator.post(StorageDatabase.Companion.Post.TYPE_INFO, 10, "info")
+        coordinator.post(PostType.TYPE_INFO, 10, "info")
         loggingEnabled = false
 
         assertNotNull(queuedTask)
@@ -63,7 +64,7 @@ class ServicePostCoordinatorTest {
         val events = mutableListOf<String>()
         val coordinator = coordinator(events, loggingEnabled = true)
 
-        coordinator.post(StorageDatabase.Companion.Post.TYPE_INCMG, 20, "rx")
+        coordinator.post(PostType.TYPE_INCMG, 20, "rx")
 
         assertEquals(
             listOf(
@@ -81,7 +82,7 @@ class ServicePostCoordinatorTest {
         val events = mutableListOf<String>()
         val coordinator = coordinator(events, loggingEnabled = true)
 
-        coordinator.post(StorageDatabase.Companion.Post.TYPE_ERROR, 30, "error")
+        coordinator.post(PostType.TYPE_ERROR, 30, "error")
 
         assertEquals(
             listOf(
@@ -98,7 +99,7 @@ class ServicePostCoordinatorTest {
     fun normalPostHasNoFollowUp() {
         assertEquals(
             PostFollowUp.NONE,
-            postFollowUp(StorageDatabase.Companion.Post.TYPE_POST),
+            postFollowUp(PostType.TYPE_POST),
         )
     }
 
@@ -123,18 +124,17 @@ class ServicePostCoordinatorTest {
         loggingEnabled: Boolean,
     ): ServicePostCoordinator {
         return ServicePostCoordinator(
-            postToBackground = { task ->
+            statusText = Int::toString,
+            submit = { post ->
                 events += "bg"
-                task()
+                events += "add:${post.type}:${post.status}:${post.message}"
+                post.afterCommit()
             },
             postToMain = { task ->
                 events += "main"
                 task()
             },
             connectionLoggingEnabled = { loggingEnabled },
-            addPost = { type, statusId, message ->
-                events += "add:$type:$statusId:$message"
-            },
             sendPendingMessages = { events += "pending" },
             stopService = { events += "stop" },
         )

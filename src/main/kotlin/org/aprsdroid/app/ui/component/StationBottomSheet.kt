@@ -1,5 +1,6 @@
 package org.aprsdroid.app.ui.component
 
+import org.aprsdroid.app.data.repository.StationRepository
 import android.content.Context
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -49,7 +50,6 @@ import androidx.core.net.toUri
 import androidx.compose.ui.unit.sp
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import org.aprsdroid.app.R
-import org.aprsdroid.app.StorageDatabase
 import org.aprsdroid.app.UIHelper
 import org.aprsdroid.app.model.StationItem
 import org.aprsdroid.app.ui.components.SymbolBadge
@@ -268,27 +268,25 @@ object StationBottomSheetHelper {
     fun show(
         context: Context,
         call: String,
-        db: StorageDatabase,
-        myLat: Int,
-        myLon: Int,
+        repository: StationRepository,
+        myCall: String,
         showMessageAction: Boolean = true,
         onSendMessageRequested: ((String) -> Unit)? = null
     ) {
         val lifecycleOwner = context as? LifecycleOwner
         val scope = lifecycleOwner?.lifecycleScope ?: CoroutineScope(Dispatchers.Main)
         scope.launch(Dispatchers.IO) {
-            val cursor = db.getStations("CALL = ?", arrayOf(call), "1")
-            val items = StationItem.fromCursor(cursor)
+            val own = repository.location(myCall)
+            val station = repository.exact(call)
             withContext(Dispatchers.Main) {
                 if (context is android.app.Activity && (context.isFinishing || context.isDestroyed)) {
                     return@withContext
                 }
-                if (items.isEmpty()) {
+                if (station == null) {
                     UIHelper.openCallsignDetails(context, call)
                     return@withContext
                 }
-                val station = items[0]
-                showDialog(context, station, myLat, myLon, showMessageAction, onSendMessageRequested)
+                showDialog(context, station, own?.lat ?: 0, own?.lon ?: 0, showMessageAction, onSendMessageRequested)
             }
         }
     }

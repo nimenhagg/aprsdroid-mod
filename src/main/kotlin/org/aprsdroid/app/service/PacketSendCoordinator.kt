@@ -1,8 +1,6 @@
 package org.aprsdroid.app.service
 
 import net.ab0oo.aprs.parser.APRSPacket
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 
 /** Acceptance by the local transport is distinct from a recipient's APRS ACK. */
 internal enum class SendDisposition { ACCEPTED, BUSY, OFFLINE, UNSUPPORTED_TEXT, FAILED }
@@ -19,9 +17,10 @@ internal class PacketSendCoordinator(
     private val onErrorPost: (errorText: String) -> Unit,
     private val postToMain: ((() -> Unit) -> Unit),
     private val onFinished: (String) -> Unit,
-    private val executor: ExecutorService = Executors.newSingleThreadExecutor(),
 ) {
-    fun execute(task: () -> Unit) {
+    private val executor = radioWorker { android.util.Log.e("APRSdroid.TX", it.javaClass.simpleName) }
+
+    fun execute(task: suspend () -> Unit) {
         executor.submit(task)
     }
 
@@ -45,7 +44,7 @@ internal class PacketSendCoordinator(
     }
 
     fun shutdownNow() {
-        executor.shutdownNow()
+        executor.cancel()
     }
 }
 

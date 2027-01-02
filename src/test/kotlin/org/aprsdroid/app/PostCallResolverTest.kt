@@ -1,5 +1,6 @@
 package org.aprsdroid.app
 
+import org.aprsdroid.app.model.PostType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -10,7 +11,7 @@ class PostCallResolverTest {
     fun returnsExplicitCallWhenProvided() {
         val result = PostCallResolver.resolve(
             cleanMessage = "BI1XYZ>APRS:>Hello world",
-            postType = StorageDatabase.Companion.Post.TYPE_POST,
+            postType = PostType.TYPE_POST,
             explicitCall = "BG1ABC-9",
         )
         assertEquals("BG1ABC-9", result)
@@ -20,7 +21,7 @@ class PostCallResolverTest {
     fun extractsCallFromPostMessage() {
         val result = PostCallResolver.resolve(
             cleanMessage = "BG1ABC>APRS:=3954.12N/11624.34E-",
-            postType = StorageDatabase.Companion.Post.TYPE_POST,
+            postType = PostType.TYPE_POST,
         )
         assertEquals("BG1ABC", result)
     }
@@ -29,7 +30,7 @@ class PostCallResolverTest {
     fun extractsCallFromIncomingMessage() {
         val result = PostCallResolver.resolve(
             cleanMessage = "BH4TEST-7>APRS,TCPIP*:>Hi there",
-            postType = StorageDatabase.Companion.Post.TYPE_INCMG,
+            postType = PostType.TYPE_INCMG,
         )
         assertEquals("BH4TEST-7", result)
     }
@@ -38,7 +39,7 @@ class PostCallResolverTest {
     fun extractsCallFromTxMessage() {
         val result = PostCallResolver.resolve(
             cleanMessage = "MYCALL>APRS:!3954.12N/11624.34E#",
-            postType = StorageDatabase.Companion.Post.TYPE_TX,
+            postType = PostType.TYPE_TX,
         )
         assertEquals("MYCALL", result)
     }
@@ -47,13 +48,13 @@ class PostCallResolverTest {
     fun ignoresCallExtractionForInfoAndErrorPosts() {
         val infoResult = PostCallResolver.resolve(
             cleanMessage = "SERVICE>STARTED: Background radio service",
-            postType = StorageDatabase.Companion.Post.TYPE_INFO,
+            postType = PostType.TYPE_INFO,
         )
         assertNull(infoResult)
 
         val errResult = PostCallResolver.resolve(
             cleanMessage = "RADIO>ERROR: Connection refused",
-            postType = StorageDatabase.Companion.Post.TYPE_ERROR,
+            postType = PostType.TYPE_ERROR,
         )
         assertNull(errResult)
     }
@@ -62,7 +63,7 @@ class PostCallResolverTest {
     fun returnsNullWhenNoAngleBracketInMessage() {
         val result = PostCallResolver.resolve(
             cleanMessage = "Raw unparsed message without destination",
-            postType = StorageDatabase.Companion.Post.TYPE_POST,
+            postType = PostType.TYPE_POST,
         )
         assertNull(result)
     }

@@ -1,26 +1,25 @@
 package org.aprsdroid.app.service
 
+import org.aprsdroid.app.model.PostType
 import net.ab0oo.aprs.parser.APRSPacket
-import net.ab0oo.aprs.parser.MessagePacket
 import net.ab0oo.aprs.parser.Position as AprsPosition
 import net.ab0oo.aprs.parser.CourseAndSpeedExtension
-import org.aprsdroid.app.StorageDatabase
 import org.aprsdroid.app.data.repository.PacketPostRepository
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PacketPersistenceCoordinatorTest {
     @Test
-    fun postRoutingMatchesLegacyRules() {
-        assertEquals(PostRoute.PARSE, postRoute(StorageDatabase.Companion.Post.TYPE_POST))
-        assertEquals(PostRoute.PARSE, postRoute(StorageDatabase.Companion.Post.TYPE_INCMG))
-        assertEquals(PostRoute.PARSE, postRoute(StorageDatabase.Companion.Post.TYPE_TX))
-        assertEquals(PostRoute.LOG_ONLY, postRoute(StorageDatabase.Companion.Post.TYPE_INFO))
-        assertEquals(PostRoute.LOG_ONLY, postRoute(StorageDatabase.Companion.Post.TYPE_ERROR))
+    fun postRoutingMatchesLegacyRules() = kotlinx.coroutines.test.runTest {
+        assertEquals(PostRoute.PARSE, postRoute(PostType.TYPE_POST))
+        assertEquals(PostRoute.PARSE, postRoute(PostType.TYPE_INCMG))
+        assertEquals(PostRoute.PARSE, postRoute(PostType.TYPE_TX))
+        assertEquals(PostRoute.LOG_ONLY, postRoute(PostType.TYPE_INFO))
+        assertEquals(PostRoute.LOG_ONLY, postRoute(PostType.TYPE_ERROR))
     }
 
     @Test
-    fun logOnlyPostPersistsThenLogsThenBroadcasts() {
+    fun logOnlyPostPersistsThenLogsThenBroadcasts() = kotlinx.coroutines.test.runTest {
         val events = mutableListOf<String>()
         val repository = RecordingRepository(events)
         val coordinator = coordinator(
@@ -29,7 +28,7 @@ class PacketPersistenceCoordinatorTest {
             parser = { throw AssertionError("parser must not run") },
         )
 
-        coordinator.addPost(StorageDatabase.Companion.Post.TYPE_INFO, null, "hello")
+        coordinator.addPost(PostType.TYPE_INFO, null, "hello")
 
         assertEquals(
             listOf(
@@ -42,7 +41,7 @@ class PacketPersistenceCoordinatorTest {
     }
 
     @Test
-    fun parsedPostPersistsThenAttemptsParseThenBroadcasts() {
+    fun parsedPostPersistsThenAttemptsParseThenBroadcasts() = kotlinx.coroutines.test.runTest {
         val events = mutableListOf<String>()
         val repository = RecordingRepository(events)
         val failure = IllegalStateException("parse")
@@ -52,7 +51,7 @@ class PacketPersistenceCoordinatorTest {
             parser = { throw failure },
         )
 
-        coordinator.addPost(StorageDatabase.Companion.Post.TYPE_TX, "Sent", "packet")
+        coordinator.addPost(PostType.TYPE_TX, "Sent", "packet")
 
         assertEquals(
             listOf(
@@ -64,9 +63,8 @@ class PacketPersistenceCoordinatorTest {
         )
     }
 
-
     @Test
-    fun parsedPostExtractsCallSignForDirectIndexing() {
+    fun parsedPostExtractsCallSignForDirectIndexing() = kotlinx.coroutines.test.runTest {
         val events = mutableListOf<String>()
         val repository = RecordingRepository(events)
         val failure = IllegalStateException("parse")
@@ -76,7 +74,7 @@ class PacketPersistenceCoordinatorTest {
             parser = { throw failure },
         )
 
-        coordinator.addPost(StorageDatabase.Companion.Post.TYPE_INCMG, "recv", "BH7HPW-1>APRS4G,TCPIP*:/test")
+        coordinator.addPost(PostType.TYPE_INCMG, "recv", "BH7HPW-1>APRS4G,TCPIP*:/test")
 
         assertEquals(
             listOf(
@@ -86,6 +84,20 @@ class PacketPersistenceCoordinatorTest {
             ),
             events,
         )
+    }
+
+    @Test fun burstCommitsRawLogsBeforeCallbacksAndKeepsOrder() = kotlinx.coroutines.test.runTest {
+        val events = mutableListOf<String>()
+        val coordinator = coordinator(RecordingRepository(events), events) { error("bad packet") }
+        coordinator.addPosts(listOf(
+            ServicePost(PostType.TYPE_INCMG, null, "bad") { events += "ack" },
+            ServicePost(PostType.TYPE_INFO, null, "next") { events += "done" },
+        ))
+        assertEquals(listOf(
+            "store:123:3::bad", "store:123:1::next",
+            "parseFailure:bad:java.lang.IllegalStateException: bad packet", "update:3:bad", "ack",
+            "log:null:next", "update:1:next", "done",
+        ), events)
     }
 
     private fun coordinator(
@@ -109,11 +121,11 @@ class PacketPersistenceCoordinatorTest {
     private class RecordingRepository(
         private val events: MutableList<String>,
     ) : PacketPostRepository {
-        override fun addPost(ts: Long, postType: Int, status: String, message: String, call: String?) {
+        override suspend fun addPost(ts: Long, postType: Int, status: String, message: String, call: String?) {
             events += "store:$ts:$postType:$status:$message" + if (call != null) ":call=$call" else ""
         }
 
-        override fun addPosition(
+        override suspend fun addPosition(
             ts: Long,
             packet: APRSPacket,
             position: AprsPosition,

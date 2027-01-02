@@ -1,16 +1,12 @@
 package org.aprsdroid.app
 
+import org.aprsdroid.app.data.local.DatabaseStore
 import org.aprsdroid.app.service.ServiceEventBus
-
-import android.annotation.SuppressLint
-import android.content.Context
 import android.content.Intent
-
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
-import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -23,7 +19,7 @@ import org.aprsdroid.app.ui.viewmodel.StationViewModel
 
 class StationActivity : ComponentActivity() {
 
-    private val storage: StorageDatabase by lazy { StorageDatabase.open(this) }
+    private val storage: DatabaseStore by lazy { DatabaseStore.get(this) }
     private val prefs: PrefsWrapper by lazy { PrefsWrapper(this) }
     private val myCall: String by lazy { prefs.getCallSsid() }
 
@@ -46,6 +42,7 @@ class StationActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        watchStorage(storage)
 
         setContent {
             AprsTheme {
@@ -86,21 +83,11 @@ class StationActivity : ComponentActivity() {
                 )
             }
         }
-
-        loadData()
     }
 
-    @SuppressLint("WrongConstant")
     override fun onResume() {
         super.onResume()
-        loadData()
-    }
-
-    override fun onPause() {
-        super.onPause()
-    }
-
-    private fun loadData() {
+        // One request on first entry and another when returning to a retained screen.
         val target = targetCall ?: return
         viewModel.requestRefresh(target, myCall)
     }

@@ -1,7 +1,11 @@
 package org.aprsdroid.app
 
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import org.aprsdroid.app.data.repository.RoomPacketPostRepository
+import org.aprsdroid.app.data.local.DatabaseStore
+import org.aprsdroid.app.model.PostType
 import android.content.Context
-import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
@@ -54,22 +58,24 @@ class KeyfileImportActivity : ComponentActivity() {
         val CALL_RE = Regex(".*CALLSIGN=([0-9A-Za-z]+).*")
     }
 
-    val db: StorageDatabase by lazy { StorageDatabase.open(this) }
+    val db: DatabaseStore by lazy { DatabaseStore.get(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        watchStorage(db)
         Log.d(TAG, "created: $intent")
         setContent {
             AprsTheme {
                 KeyfilePasswordDialog(
                     onDismiss = { finish() },
-                    onImport = ::importKey,
+                    onImport = { password -> lifecycleScope.launch { importKey(password) } },
                 )
             }
         }
     }
 
-    private fun importKey(password: String) {
+    private suspend fun importKey(password: String) {
+        db.database()
         try {
             val dataUri = intent.data ?: throw IllegalArgumentException("Missing data URI")
             val ks = KeyStore.getInstance("PKCS12")
@@ -103,13 +109,13 @@ class KeyfileImportActivity : ComponentActivity() {
 
                 val msg = getString(R.string.ssl_import_ok, callsign)
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-                db.addPost(System.currentTimeMillis(), StorageDatabase.Companion.Post.TYPE_INFO, getString(R.string.post_info), msg)
+                RoomPacketPostRepository(db).addPost(System.currentTimeMillis(), PostType.TYPE_INFO, getString(R.string.post_info), msg)
                 startActivity(HubActivity.createDestinationIntent(this, MainRoutes.PACKETS))
             }
         } catch (e: Exception) {
             val errmsg = getString(R.string.ssl_import_error, e.message)
             Toast.makeText(this, errmsg, Toast.LENGTH_LONG).show()
-            db.addPost(System.currentTimeMillis(), StorageDatabase.Companion.Post.TYPE_ERROR, getString(R.string.post_error), errmsg)
+            RoomPacketPostRepository(db).addPost(System.currentTimeMillis(), PostType.TYPE_ERROR, getString(R.string.post_error), errmsg)
             e.printStackTrace()
         }
         finish()

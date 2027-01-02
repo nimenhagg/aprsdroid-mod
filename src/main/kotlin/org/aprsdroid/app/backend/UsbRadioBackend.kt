@@ -3,6 +3,7 @@
 
 package org.aprsdroid.app.backend
 
+import org.aprsdroid.app.model.PostType
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.PendingIntent
@@ -25,7 +26,6 @@ import org.aprsdroid.app.AprsBackend
 import org.aprsdroid.app.AprsService
 import org.aprsdroid.app.PrefsWrapper
 import org.aprsdroid.app.R
-import org.aprsdroid.app.StorageDatabase
 import org.aprsdroid.app.Ax25PacketConsumer
 import org.aprsdroid.app.Ax25SubmitSink
 import org.aprsdroid.app.audio.Ax25CallsignException
@@ -267,6 +267,6 @@ class UsbRadioBackend(
 
     private fun log(msg: String) {
         Log.i(TAG, msg)
-        service.postAddPost(StorageDatabase.Companion.Post.TYPE_INFO, R.string.post_info, msg)
+        service.postAddPost(PostType.TYPE_INFO, R.string.post_info, msg)
     }
 }

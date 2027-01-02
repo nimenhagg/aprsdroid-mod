@@ -26,12 +26,12 @@ class LogViewModel(
     private val _uiState = MutableStateFlow(LogUiState())
     val uiState: StateFlow<LogUiState> = _uiState.asStateFlow()
 
-    private var filter: String? = null
+    private var limit: Int? = null
 
-    private val refreshQueue = LatestQuery<String?, List<LogPostItem>>(
+    private val refreshQueue = LatestQuery<Int?, List<LogPostItem>>(
         scope = viewModelScope,
         initialRequest = null,
-        query = { filter -> repository.getLogs(filter) },
+        query = { limit -> repository.getLogs(limit) },
         onResult = { logs, _ ->
             _uiState.update {
                 it.copy(
@@ -52,14 +52,14 @@ class LogViewModel(
         viewModelScope.launch {
             bus.packetVersion.collect { version ->
                 if (version == 0L) return@collect
-                refresh(filter)
+                refresh(limit)
             }
         }
     }
 
-    fun refresh(filter: String? = null) {
-        this.filter = filter
-        refreshQueue.refresh(filter)
+    fun refresh(limit: Int? = null) {
+        this.limit = limit
+        refreshQueue.refresh(limit)
     }
 
     fun updateServiceState() {
