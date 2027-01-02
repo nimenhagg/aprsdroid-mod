@@ -240,7 +240,7 @@ jobs:
           reader=$!
           trap 'kill "$reader" 2>/dev/null || true' EXIT
           timeout 900 adb shell am instrument -w -e roomScale true \
-            -e class org.aprsdroid.app.RoomScaleTest \
+            -e class 'org.aprsdroid.app.RoomScaleTest#compareV7AndV8' \
             me.nimenhagg.aprsdroidic705mod.debug.test/androidx.test.runner.AndroidJUnitRunner \
             | tee scale-test.log
           grep -Fq 'OK (1 test)' scale-test.log

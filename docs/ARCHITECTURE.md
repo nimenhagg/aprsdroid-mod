@@ -76,7 +76,13 @@ Bluetooth SCO 8 kHz ───────────┘
 CI 在 x86_64 调试模拟器上按 `RoomContract` 筛选测试并核对 XML，另用 `python3 .github/scripts/test_room_recovery.py` 在 WAL 未回写和迁移复制中强停专用调试包。仅在已安装调试 APK 及其测试 APK 的专用设备运行。压测使用随机库名，生成 10 万条消息、100 万条报文和 100 万个轨迹点，完成后清理该测试库。使用以下命令采集 RoomScale 指标。
 
 ```bash
-adb shell am instrument -w -e class org.aprsdroid.app.RoomScaleTest -e roomScale true me.nimenhagg.aprsdroidic705mod.debug.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class 'org.aprsdroid.app.RoomScaleTest#compareV7AndV8' -e roomScale true me.nimenhagg.aprsdroidic705mod.debug.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+台站详情首次加载单独测量。数据库已打开，每次新建 ViewModel，从请求发起计时到台站资料和最近 300 条报文就绪，排除 Activity 启动和绘制。预热 3 次后采样 40 次，日志标签为 `StationTiming`。
+
+```bash
+adb shell am instrument -w -e class 'org.aprsdroid.app.RoomScaleTest#stationFirstLoad' -e stationTiming true me.nimenhagg.aprsdroidic705mod.debug.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 ## 4. UI、导航与动效设计规范（必须遵守）
