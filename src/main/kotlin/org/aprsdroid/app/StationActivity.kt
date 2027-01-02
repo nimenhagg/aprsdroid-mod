@@ -2,7 +2,6 @@ package org.aprsdroid.app
 
 import org.aprsdroid.app.data.local.DatabaseStore
 import org.aprsdroid.app.service.ServiceEventBus
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -84,21 +83,11 @@ class StationActivity : ComponentActivity() {
                 )
             }
         }
-
-        loadData()
     }
 
-    @SuppressLint("WrongConstant")
     override fun onResume() {
         super.onResume()
-        loadData()
-    }
-
-    override fun onPause() {
-        super.onPause()
-    }
-
-    private fun loadData() {
+        // One request on first entry and another when returning to a retained screen.
         val target = targetCall ?: return
         viewModel.requestRefresh(target, myCall)
     }

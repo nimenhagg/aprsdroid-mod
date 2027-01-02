@@ -44,6 +44,7 @@ class StationViewModel(
     private val refreshQueue = LatestQuery(
         scope = viewModelScope,
         initialRequest = selected.value,
+        immediateOnChange = true,
         query = { request -> repository.getStationDetails(request.targetCall, request.myCall) },
         onResult = { details, request ->
             if (selected.value == request) {

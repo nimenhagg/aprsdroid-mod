@@ -6,8 +6,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.aprsdroid.app.data.repository.StationDetailsData
@@ -81,13 +83,14 @@ class StationViewModelTest {
     }
 
     @Test
-    fun requestRefreshUpdatesStateAfterBatchingWindow() = runTest(testScheduler) {
+    fun firstSelectionLoadsWithoutWaitingForPackets() = runTest(testScheduler) {
         val fakeSource = FakeStationDetailsSource()
         viewModel = StationViewModel(fakeSource, bus)
 
         viewModel!!.requestRefresh("BG1ABC", "N0CALL")
 
-        advanceUntilIdle()
+        runCurrent()
+        assertEquals(1, fakeSource.queryCount)
 
         val state = viewModel!!.uiState.value
         assertEquals("BG1ABC", state.targetCall)
@@ -95,6 +98,42 @@ class StationViewModelTest {
         assertEquals(116407400, state.myLon)
         assertEquals("BG1ABC", state.stationItem?.call)
         assertEquals("438.500MHz", state.stationItem?.qrg)
+    }
+
+    @Test
+    fun packetBurstKeepsOneFixedWindowAfterFirstLoad() = runTest(testScheduler) {
+        val fake = FakeStationDetailsSource()
+        val vm = StationViewModel(fake, bus).also { viewModel = it }
+        vm.requestRefresh("BG1ABC", "N0CALL")
+        runCurrent()
+        val event = AprsPacketEvent("BG1ABC", 3, "test", "BG1ABC>APRS:>test")
+        bus.postPacketEvent(event)
+        runCurrent()
+        advanceTimeBy(249)
+        repeat(50) { bus.postPacketEvent(event) }
+        runCurrent()
+        assertEquals(1, fake.queryCount)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(2, fake.queryCount)
+        advanceUntilIdle()
+        assertEquals(2, fake.queryCount)
+    }
+
+    @Test
+    fun switchingStationBypassesPendingPacketWindow() = runTest(testScheduler) {
+        val fake = FakeStationDetailsSource()
+        val vm = StationViewModel(fake, bus).also { viewModel = it }
+        vm.requestRefresh("BG1ABC", "N0CALL")
+        runCurrent()
+        bus.postPacketEvent(AprsPacketEvent("BG1ABC", 3, "test", "BG1ABC>APRS:>test"))
+        runCurrent()
+        advanceTimeBy(50)
+        vm.requestRefresh("BG2DEF", "N0CALL")
+        runCurrent()
+        assertEquals("BG2DEF", vm.uiState.value.stationItem?.call)
+        advanceUntilIdle()
+        assertEquals(2, fake.queryCount)
     }
 
     @Test

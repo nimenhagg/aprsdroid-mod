@@ -4,16 +4,23 @@ import android.database.sqlite.SQLiteDatabase
 import android.os.Debug
 import android.os.SystemClock
 import android.util.Log
+import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.aprsdroid.app.data.local.DatabaseStore
 import org.aprsdroid.app.data.local.PostRow
 import org.aprsdroid.app.data.repository.StationRepository
+import org.aprsdroid.app.service.ServiceEventBus
+import org.aprsdroid.app.ui.viewmodel.StationViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -54,6 +61,52 @@ class RoomScaleTest {
         val start = SystemClock.elapsedRealtimeNanos()
         repeat(2000) { block(it) }
         Log.i("RoomScale", "$label inserts_per_s=${2000000000000L / (SystemClock.elapsedRealtimeNanos() - start)}")
+    }
+
+    /** Warm database, fresh detail ViewModel. Excludes Activity startup and drawing. */
+    @Test fun stationFirstLoad() {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.getString("stationTiming") == "true" && context.packageName.endsWith(".debug"))
+        try {
+            runBlocking(Dispatchers.IO) {
+                context.openOrCreateDatabase(name, 0, null).use { db ->
+                    check(db.enableWriteAheadLogging())
+                    seed(db)
+                }
+                val store = DatabaseStore(context, name)
+                val db = store.open().getOrThrow()
+                try {
+                    val repository = StationRepository(store)
+                    val expected = repository.getStationDetails("T1", "T2")
+                    assertEquals(300, expected.postList.size)
+                    assertEquals("T1", expected.stationItem?.call)
+                    suspend fun sample(): Long = withContext(Dispatchers.Main.immediate) {
+                        val vm = StationViewModel(repository, ServiceEventBus())
+                        try {
+                            val start = SystemClock.elapsedRealtimeNanos()
+                            vm.requestRefresh("T1", "T2")
+                            val result = withTimeout(10000L) {
+                                vm.uiState.first { it.stationItem != null }
+                            }
+                            val elapsed = (SystemClock.elapsedRealtimeNanos() - start) / 1000
+                            assertEquals(expected.stationItem, result.stationItem)
+                            assertEquals(expected.postList, result.postList)
+                            elapsed
+                        } finally {
+                            vm.viewModelScope.cancel()
+                        }
+                    }
+                    repeat(3) { sample() }
+                    val times = (1..40).map { sample() }.sorted()
+                    Log.i("StationTiming", "n=${times.size} median_us=${(times[19] + times[20]) / 2} " +
+                        "p95_us=${times[37]} times_us=$times")
+                } finally {
+                    db.close()
+                }
+            }
+        } finally {
+            context.removeFixture(name)
+        }
     }
 
     @Test fun compareV7AndV8() {
